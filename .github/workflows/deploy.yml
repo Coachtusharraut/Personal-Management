@@ -30,11 +30,25 @@ jobs:
       - name: "Build Web Application"
         run: npm run build
 
+      - name: "Check Firebase service-account secret"
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_PERSONAL_MGMT_APP || secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          if [ -z "$FIREBASE_SERVICE_ACCOUNT" ]; then
+            echo "Firebase service-account secret is not configured."
+            exit 1
+          fi
+          echo "Firebase service-account secret is present."
+
+      - name: "Validate Firebase service-account JSON"
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_PERSONAL_MGMT_APP || secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: node -e "JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT); console.log('Firebase credential JSON is valid.');"
+
       - name: "Deploy Firestore Security Rules"
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_PERSONAL_MGMT_APP || secrets.FIREBASE_SERVICE_ACCOUNT }}
         run: |
-          test -n "$FIREBASE_SERVICE_ACCOUNT"
           printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > "$RUNNER_TEMP/firebase-service-account.json"
           export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/firebase-service-account.json"
           npx --yes firebase-tools@latest deploy --only firestore:rules --project personal-mgmt-app --non-interactive
