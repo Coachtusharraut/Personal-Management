@@ -1,21 +1,24 @@
-name: "Deploy LifeOS to Firebase Hosting"
+name: "Deploy GO EAGLE to Firebase Hosting"
 
 on:
+  push:
+    branches:
+      - main
   workflow_dispatch:
 
 concurrency:
-  group: "hosting-deploy-${{ github.ref }}"
+  group: "go-eagle-hosting-deploy"
   cancel-in-progress: true
 
 jobs:
   build_and_deploy:
-    name: "Build and Deploy to Production"
+    name: "Build and Deploy GO EAGLE"
     runs-on: ubuntu-latest
     steps:
       - name: "Checkout Repository"
         uses: actions/checkout@v4
 
-      - name: "Setup Node.js (v20 LTS)"
+      - name: "Setup Node.js"
         uses: actions/setup-node@v4
         with:
           node-version: 20
@@ -27,7 +30,16 @@ jobs:
       - name: "Build Web Application"
         run: npm run build
 
-      - name: "Deploy to Firebase Hosting Site tusharraut"
+      - name: "Deploy Firestore Security Rules"
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_PERSONAL_MGMT_APP || secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          test -n "$FIREBASE_SERVICE_ACCOUNT"
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > "$RUNNER_TEMP/firebase-service-account.json"
+          echo "GOOGLE_APPLICATION_CREDENTIALS=$RUNNER_TEMP/firebase-service-account.json" >> "$GITHUB_ENV"
+          npx --yes firebase-tools@latest deploy --only firestore:rules --project personal-mgmt-app --non-interactive
+
+      - name: "Deploy GO EAGLE to Firebase Hosting"
         uses: FirebaseExtended/action-hosting-deploy@v0
         with:
           repoToken: "${{ secrets.GITHUB_TOKEN }}"
