@@ -1,68 +1,646 @@
-import React, { useMemo } from 'react';
-import {playEagleSound} from '../utils/eagleEffects';
-import { ArrowRight, Plus, Users, MessageCircle, CalendarCheck, TrendingUp, Target, Sparkles } from 'lucide-react';
+import React, { useState } from 'react';
+import { 
+  Flame, 
+  Target, 
+  Sparkles, 
+  CheckCircle2, 
+  Circle, 
+  Clock, 
+  Calendar, 
+  Plus, 
+  Award, 
+  TrendingUp, 
+  ArrowUpRight, 
+  BookOpen, 
+  Heart, 
+  Brain, 
+  MessageSquare,
+  ShieldCheck,
+  ChevronRight,
+  Smile,
+  Zap,
+  Coffee,
+  Sun,
+  Moon
+} from 'lucide-react';
+import confetti from 'canvas-confetti';
+import { INITIAL_DAILY_QUESTS, INITIAL_EVENING_REFLECTION } from '../firebase/missionService';
 
-const EAGLE_ART=(
-<svg viewBox="0 0 320 180" className="w-full h-full" role="img" aria-label="Golden eagle with wings spread">
- <defs><linearGradient id="egWing" x1="0" x2="1" y1="0" y2="1"><stop stopColor="#fff1b9"/><stop offset=".48" stopColor="#e8b750"/><stop offset="1" stopColor="#96531b"/></linearGradient><linearGradient id="egBody" x1="0" x2="1"><stop stopColor="#fff7d6"/><stop offset=".7" stopColor="#d99b43"/><stop offset="1" stopColor="#7b431b"/></linearGradient><filter id="egGlow"><feGaussianBlur stdDeviation="4"/></filter></defs>
- <ellipse cx="160" cy="95" rx="126" ry="52" fill="#efb64a" opacity=".12" filter="url(#egGlow)"/>
- <path d="M151 70C117 39 74 26 12 48c27 2 45 12 58 28-25-8-47-6-66 7 37 1 59 14 76 29-21-2-38 5-49 17 37-3 72 1 105 24l24-23 24 23c33-23 68-27 105-24-11-12-28-19-49-17 17-15 39-28 76-29-19-13-41-15-66-7 13-16 31-26 58-28-62-22-105-9-139 22Z" fill="url(#egWing)" stroke="#ffe6a4" strokeWidth="2.3" strokeLinejoin="round"/>
- <g fill="#7f4b22" opacity=".58"><path d="M145 77 30 54l90 40-75-9 89 29-53-1 73 23-20-43Z"/><path d="m175 77 115-23-90 40 75-9-89 29 53-1-73 23 20-43Z"/></g>
- <path d="M135 62c7-22 44-29 57 1l-6 56-27 26-27-26Z" fill="url(#egBody)" stroke="#fff0bd" strokeWidth="2"/>
- <path d="M142 68c7-13 21-19 34-12l-6 26-25 2Z" fill="#fff8dd"/>
- <path d="M158 50c15-18 36-10 39 6-6 17-20 23-34 19l-12-10Z" fill="#fff6d5"/>
- <path d="m186 65 25 8-20 13-10-10Z" fill="#e9a832" stroke="#ffe8a0" strokeWidth="1.5"/>
- <path d="m205 72 7 4-8 4Z" fill="#442515"/>
- <circle cx="179" cy="61" r="3.5" fill="#261a12"/><circle cx="180" cy="60" r="1" fill="#fff"/>
- <path d="M149 129 142 155l16-13 2-13 8 13 14 13-6-26Z" fill="#85501f" stroke="#f9db8f" strokeWidth="1.5"/>
- <path d="m150 143-11 11 12-2 8-7 8 7 12 2-11-11" fill="#d39a3e"/>
-</svg>);
+export default function DashboardView({ 
+  missionState, 
+  onSaveMissionState,
+  tasks = [], 
+  habits = [], 
+  expenses = [], 
+  goals = [], 
+  onNavigate,
+  onOpenQuickAdd 
+}) {
+  const [reflectionInput, setReflectionInput] = useState(
+    missionState?.eveningReflection || INITIAL_EVENING_REFLECTION
+  );
+  const [isReflectionSaved, setIsReflectionSaved] = useState(false);
+  const [showAddQuestModal, setShowAddQuestModal] = useState(false);
+  const [newQuest, setNewQuest] = useState({
+    title: '',
+    description: '',
+    category: 'Business Development',
+    tier: 'top3',
+    priority: 'high',
+    durationMins: 30,
+    xp: 100
+  });
 
-export default function DashboardView({teams=[],ibos=[],prospects=[],activities=[],onNavigate,onOpenQuickAdd}){
- const core=ibos.filter(x=>x.meetingAttended&&x.bookingMade&&x.businessActive);
- const totalTalks=activities.filter(x=>x.type==='conversation').reduce((n,x)=>n+(Number(x.quantity)||1),0);
- const qualified=teams.filter(t=>Number(t.percentage||0)>=3).length;
- const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata'}).format(new Date());
- const todayActivity=activities.filter(a=>(a.date||'')===today);
- const counts=useMemo(()=>[
-  {label:'Conversations',value:totalTalks,icon:MessageCircle,tab:'people',color:'gold'},
-  {label:'Meetings booked',value:todayActivity.filter(a=>a.type==='meeting_booked').reduce((n,a)=>n+(Number(a.quantity)||1),0),icon:CalendarCheck,tab:'activity',color:'blue'},
-  {label:'Core IBOs',value:core.length+'/60',icon:Users,tab:'teams',color:'green'}
- ],[totalTalks,todayActivity,core.length]);
- const teamCores=teams.map(t=>({team:t,count:core.filter(x=>x.teamId===t.id).length})).sort((a,b)=>(a.team.index||0)-(b.team.index||0));
- const greeting=new Date().getHours()<12?'Good morning':new Date().getHours()<17?'Good afternoon':'Good evening';
- const openPeople=prospects.filter(p=>!['converted','parked'].includes(p.stage)).length;
+  const dailyQuests = missionState?.dailyQuests || INITIAL_DAILY_QUESTS;
+  const campaign = missionState?.campaign;
+  const userLevel = missionState?.userLevel || {
+    level: 1,
+    title: 'Novice Warrior',
+    currentXp: 0,
+    nextLevelXp: 500,
+    streakDays: 0
+  };
 
- return <div className="eagle-home space-y-4">
-  <section className="eagle-hero">
-   <div className="eagle-hero-top"><div><p className="eagle-kicker">{greeting}, Eagle Builder 🪶</p><h1>Let's build<br/><span>your Eagle.</span></h1><p className="eagle-sub">One conversation at a time.</p></div><div className="eagle-art relative"><button type="button" onClick={()=>playEagleSound('eagle')} title="Hear the eagle" aria-label="Play eagle call" className="absolute right-0 top-0 z-10 rounded-full border border-amber-200/30 bg-black/25 px-2 py-1 text-[10px] text-amber-100">🔊</button>{EAGLE_ART}</div></div>
-   <div className="eagle-mission-strip"><span>🎯</span><div><b>THE EAGLE STRUCTURE</b><small>6 teams · 10 Core IBOs each · 3%+ per leg</small></div><button onClick={()=>onNavigate('progress')} aria-label="View structure"><ArrowRight size={19}/></button></div>
-  </section>
+  // Segregate quests
+  const top3Quests = dailyQuests.filter(q => q.tier === 'top3');
+  const supportingQuests = dailyQuests.filter(q => q.tier === 'supporting');
+  const growthChallenges = dailyQuests.filter(q => q.tier === 'growth_challenge');
 
-  <section className="eagle-main-progress" onClick={()=>onNavigate('progress')} role="button" tabIndex={0} onKeyDown={e=>e.key==='Enter'&&onNavigate('progress')}>
-   <div className="flex items-center justify-between gap-2"><div><p className="eagle-mini-label">YOUR EAGLE NETWORK</p><div className="eagle-big-number">{core.length}<span> / 60 Core IBOs</span></div></div><div className="eagle-ring" style={{'--progress':(Math.min(100,core.length/60*100))+'%'}}><div><b>{Math.round(core.length/60*100)}%</b><small>built</small></div></div></div>
-   <div className="eagle-progress-track"><div style={{width:Math.min(100,core.length/60*100)+'%'}}/></div>
-   <div className="eagle-progress-foot"><span>{qualified}/6 legs at 3%+</span><span>{Math.max(0,60-core.length)} to go</span></div>
-  </section>
+  const completedCount = dailyQuests.filter(q => q.completed).length;
+  const totalCount = dailyQuests.length;
+  const completionPercentage = totalCount ? Math.round((completedCount / totalCount) * 100) : 0;
 
-  <section className="grid grid-cols-3 gap-2">
-   {counts.map(({label,value,icon:Icon,tab,color})=><button key={label} onClick={()=>onNavigate(tab)} className={'eagle-metric '+color}><Icon size={19}/><b>{value}</b><small>{label}</small></button>)}
-  </section>
+  // Handle completing a quest
+  const handleToggleQuest = (questId) => {
+    const targetQuest = dailyQuests.find(q => q.id === questId);
+    const willBeCompleted = !targetQuest?.completed;
 
-  <section className="space-y-2">
-   <div className="eagle-section-heading"><div><p>THE SIX WINGS</p><h2>Your 6 teams</h2></div><button onClick={()=>onNavigate('teams')}>View all <ArrowRight size={14}/></button></div>
-   <div className="eagle-six-grid">
-    {teamCores.map(({team,count},i)=><button key={team.id} onClick={()=>onNavigate('teams',team.id)} className={'eagle-team-chip team-'+(i+1)}>
-      <span className="eagle-team-bird">🦅</span><span className="eagle-team-name">{team.name||'Team '+(i+1)}</span><b>{count}/10</b><span className={'eagle-percent '+(Number(team.percentage)>=3?'qualified':'')}>{Number(team.percentage||0).toFixed(1)}% {Number(team.percentage)>=3?'✓':'/ 3%'}</span>
-     </button>)}
-   </div>
-  </section>
+    const updatedQuests = dailyQuests.map(q => {
+      if (q.id === questId) {
+        return {
+          ...q,
+          completed: willBeCompleted,
+          status: willBeCompleted ? 'done' : 'todo',
+          completedAt: willBeCompleted ? new Date().toISOString() : null
+        };
+      }
+      return q;
+    });
 
-  <section className="grid grid-cols-2 gap-2.5">
-   <button onClick={()=>onNavigate('people')} className="eagle-action-card"><span className="eagle-action-art">🗣️</span><b>Talk to more people</b><small>{openPeople} in your pipeline</small><ArrowRight size={15}/></button>
-   <button onClick={()=>onNavigate('activity')} className="eagle-action-card"><span className="eagle-action-art">📅</span><b>Log today's actions</b><small>{todayActivity.length} activities today</small><ArrowRight size={15}/></button>
-  </section>
+    // Award genuine XP, track lifetime XP for story unlocks, and roll rank progress forward.
+    const xpDelta = willBeCompleted ? (targetQuest?.xp || 50) : -(targetQuest?.xp || 50);
+    const totalXp = Math.max(0, (userLevel.totalXp ?? userLevel.currentXp ?? 0) + xpDelta);
+    const level = Math.floor(totalXp / 500) + 1;
+    const levelStartXp = (level - 1) * 500;
+    const levelTitles = ['Novice Warrior','Disciplined Archer','Pathfinder','Dharma Vanguard','Champion','Legacy Builder','Master of the Path'];
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+    const yesterdayDate = new Date(Date.now() - 86400000);
+    const yesterday = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(yesterdayDate);
+    const lastQuestDate = userLevel.lastQuestDate || '';
+    const streakDays = willBeCompleted
+      ? (lastQuestDate === today ? (userLevel.streakDays || 0) : lastQuestDate === yesterday ? (userLevel.streakDays || 0) + 1 : 1)
+      : (userLevel.streakDays || 0);
+    const updatedLevel = {
+      ...userLevel,
+      totalXp,
+      level,
+      title: levelTitles[Math.min(level - 1, levelTitles.length - 1)],
+      currentXp: totalXp - levelStartXp,
+      nextLevelXp: 500,
+      streakDays,
+      lastQuestDate: willBeCompleted ? today : lastQuestDate
+    };
 
-  <section className="eagle-quote"><span>🪶</span><p><b>Fly high. Build wide. Build deep.</b><small>Every strong wing starts with one person who grows.</small></p><button onClick={()=>onNavigate('wisdom')} aria-label="Eagle wisdom"><ArrowRight size={17}/></button></section>
- </div>;
+    if (willBeCompleted) {
+      confetti({
+        particleCount: 50,
+        spread: 60,
+        origin: { y: 0.7 }
+      });
+    }
+
+    onSaveMissionState({
+      dailyQuests: updatedQuests,
+      userLevel: updatedLevel
+    });
+  };
+
+  // Add new custom quest
+  const handleCreateQuest = (e) => {
+    e.preventDefault();
+    if (!newQuest.title.trim()) return;
+
+    const questToAdd = {
+      id: `quest-${Date.now()}`,
+      ...newQuest,
+      dueDate: new Date().toISOString().split('T')[0],
+      status: 'todo',
+      completed: false
+    };
+
+    const updated = [questToAdd, ...dailyQuests];
+    onSaveMissionState({ dailyQuests: updated });
+    setShowAddQuestModal(false);
+    setNewQuest({
+      title: '',
+      description: '',
+      category: 'Business Development',
+      tier: 'supporting',
+      priority: 'high',
+      durationMins: 30,
+      xp: 100
+    });
+  };
+
+  // Save evening reflection
+  const handleSaveReflection = (e) => {
+    e.preventDefault();
+    onSaveMissionState({ eveningReflection: reflectionInput });
+    setIsReflectionSaved(true);
+    setTimeout(() => setIsReflectionSaved(false), 3000);
+  };
+
+  return (
+    <div className="space-y-8 animate-fadeIn">
+      {/* 1. Heroic Command Banner */}
+      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#0c1527] via-[#070b14] to-[#161a2e] border border-amber-500/30 p-6 sm:p-8 shadow-2xl">
+        <div className="absolute top-0 right-0 -mr-20 -mt-20 w-96 h-96 rounded-full bg-amber-500/10 blur-3xl pointer-events-none" />
+        
+        <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+          {/* Left: Mission & Campaign Context */}
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-300 text-[11px] font-bold uppercase tracking-wider">
+                <Target className="w-3.5 h-3.5" />
+                Primary Life Mission: Obesity-Free India
+              </span>
+              <span className="text-xs px-2.5 py-0.5 rounded-full bg-slate-800 text-slate-300 font-medium">
+                Platform: ReshapeNation
+              </span>
+            </div>
+
+            <h1 className="text-2xl sm:text-4xl font-extrabold text-[#fdfbf7] tracking-tight">
+              Daily Mission Board
+            </h1>
+            
+            <p className="text-slate-300 text-xs sm:text-sm max-w-2xl leading-relaxed">
+              Every quest accomplished today is a tangible brick in the <span className="text-amber-300 font-semibold">Obesity-Free India</span> movement. Zero arbitrary busywork—only decisive, measurable forward momentum.
+            </p>
+
+            {/* Campaign Callout */}
+            {campaign && (
+              <div 
+                onClick={() => onNavigate('campaign')}
+                className="inline-flex items-center gap-3 p-3 rounded-2xl bg-amber-500/10 border border-amber-500/30 hover:border-amber-400 cursor-pointer transition text-xs"
+              >
+                <Flame className="w-4 h-4 text-amber-400 flex-shrink-0" />
+                <span className="text-amber-200 font-semibold truncate">
+                  Active Challenge: <span className="font-bold text-[#fdfbf7]">{campaign.name}</span>
+                </span>
+                <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[10px] font-bold">
+                  ₹{(campaign.financials?.collected || 0).toLocaleString('en-IN')} Collected
+                </span>
+                <ChevronRight className="w-3.5 h-3.5 text-amber-400" />
+              </div>
+            )}
+          </div>
+
+          {/* Right: XP & Gamification Level Card */}
+          <div className="p-5 rounded-3xl bg-[#090f1e]/90 border border-amber-500/30 lg:w-72 flex-shrink-0 space-y-3 shadow-xl">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <span className="p-1.5 rounded-xl bg-amber-500 text-slate-950">
+                  <Award className="w-4 h-4 stroke-[2.5]" />
+                </span>
+                <div>
+                  <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider block">Level {userLevel.level}</span>
+                  <span className="text-xs font-black text-amber-300">{userLevel.title}</span>
+                </div>
+              </div>
+              <span className="text-[11px] font-bold text-emerald-400 flex items-center gap-1">
+                <Flame className="w-3.5 h-3.5 fill-emerald-400" />
+                {userLevel.streakDays}d Streak
+              </span>
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="flex justify-between text-[11px] font-semibold text-slate-300">
+                <span>XP Progress</span>
+                <span className="text-amber-300">{userLevel.currentXp} / {userLevel.nextLevelXp} XP</span>
+              </div>
+              <div className="h-2 w-full bg-slate-900 rounded-full overflow-hidden p-0.5 border border-slate-800">
+                <div 
+                  className="h-full bg-gradient-to-r from-amber-500 to-yellow-400 rounded-full transition-all duration-500" 
+                  style={{ width: `${Math.min(100, Math.round((userLevel.currentXp / userLevel.nextLevelXp) * 100))}%` }}
+                />
+              </div>
+            </div>
+
+            <div className="pt-2 border-t border-slate-800/80 flex items-center justify-between text-[11px] text-slate-400">
+              <span>Today's Completion</span>
+              <span className="font-bold text-[#fdfbf7]">{completedCount}/{totalCount} Quests ({completionPercentage}%)</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* 2. Morning Briefing Strip */}
+      <div className="p-4 sm:p-5 rounded-3xl bg-slate-900/60 border border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-4 text-xs">
+        <div className="flex items-center gap-3">
+          <span className="p-2 rounded-2xl bg-amber-500/10 text-amber-400 border border-amber-500/20">
+            <Sun className="w-4 h-4" />
+          </span>
+          <div>
+            <span className="font-bold text-[#fdfbf7] block">Morning Strategic Briefing</span>
+            <span className="text-slate-400">
+              Primary Objective: Drive 2 consultations and launch the Visceral Fat video for the ₹1L Campaign.
+            </span>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 self-end md:self-center">
+          <button
+            onClick={() => setShowAddQuestModal(true)}
+            className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 font-bold text-xs transition shadow-md shadow-amber-500/20 flex items-center gap-1.5"
+          >
+            <Plus className="w-3.5 h-3.5 stroke-[3]" />
+            Add Quest
+          </button>
+        </div>
+      </div>
+
+      {/* 3. The Core Three (Top 3 Priority Quests) */}
+      <div className="space-y-4">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <span className="p-1.5 rounded-lg bg-amber-500/20 text-amber-300">
+              <Zap className="w-4 h-4" />
+            </span>
+            <h2 className="text-base font-extrabold text-[#fdfbf7] tracking-tight">
+              The Core Three: Highest-Leverage Quests
+            </h2>
+          </div>
+          <span className="text-xs text-amber-400 font-semibold">Priority Imperative</span>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          {top3Quests.map((quest) => (
+            <div 
+              key={quest.id}
+              className={`p-5 rounded-3xl border transition flex flex-col justify-between space-y-4 shadow-xl relative overflow-hidden ${
+                quest.completed 
+                  ? 'bg-emerald-950/20 border-emerald-500/30' 
+                  : 'bg-[#090f1e] border-amber-500/40 hover:border-amber-400'
+              }`}
+            >
+              <div className="space-y-3">
+                <div className="flex items-center justify-between text-xs">
+                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full uppercase ${
+                    quest.priority === 'urgent' ? 'bg-rose-500/20 text-rose-300' : 'bg-amber-500/20 text-amber-300'
+                  }`}>
+                    {quest.priority}
+                  </span>
+                  <span className="text-[11px] font-bold text-amber-400">+{quest.xp} XP</span>
+                </div>
+
+                <div>
+                  <h3 className={`text-sm font-bold leading-snug transition ${
+                    quest.completed ? 'line-through text-slate-400' : 'text-[#fdfbf7]'
+                  }`}>
+                    {quest.title}
+                  </h3>
+                  <p className="text-xs text-slate-400 mt-1 line-clamp-2 leading-relaxed">
+                    {quest.description}
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 text-[10px] text-slate-400 pt-1">
+                  <span className="px-2 py-0.5 rounded-md bg-slate-900 border border-slate-800">
+                    {quest.category}
+                  </span>
+                  {quest.durationMins && (
+                    <span className="flex items-center gap-1">
+                      <Clock className="w-3 h-3 text-slate-500" />
+                      {quest.durationMins}m
+                    </span>
+                  )}
+                  {quest.startTime && (
+                    <span>{quest.startTime} - {quest.endTime}</span>
+                  )}
+                </div>
+              </div>
+
+              <button
+                onClick={() => handleToggleQuest(quest.id)}
+                className={`w-full py-2.5 rounded-2xl text-xs font-bold transition flex items-center justify-center gap-2 ${
+                  quest.completed 
+                    ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30' 
+                    : 'bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 shadow-md shadow-amber-500/20'
+                }`}
+              >
+                <CheckCircle2 className="w-4 h-4" />
+                <span>{quest.completed ? 'Completed' : 'Mark Quest Complete'}</span>
+              </button>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* 4. Two-Column Grid: Supporting Quests & Health Habits */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+        {/* Supporting Quests */}
+        <div className="space-y-4">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-bold text-[#fdfbf7] flex items-center gap-2">
+              <ShieldCheck className="w-4 h-4 text-slate-400" />
+              Supporting Quests
+            </h2>
+            <span className="text-xs text-slate-400">{supportingQuests.length} tasks</span>
+          </div>
+
+          <div className="space-y-3">
+            {supportingQuests.map((quest) => (
+              <div 
+                key={quest.id}
+                className={`p-4 rounded-2xl border transition flex items-center justify-between gap-3 ${
+                  quest.completed 
+                    ? 'bg-slate-900/40 border-slate-800/80 text-slate-500' 
+                    : 'bg-[#090f1e] border-slate-800 hover:border-slate-700'
+                }`}
+              >
+                <div className="flex items-center gap-3">
+                  <button
+                    onClick={() => handleToggleQuest(quest.id)}
+                    className="text-slate-400 hover:text-emerald-400 transition"
+                  >
+                    {quest.completed ? (
+                      <CheckCircle2 className="w-5 h-5 text-emerald-400" />
+                    ) : (
+                      <Circle className="w-5 h-5" />
+                    )}
+                  </button>
+                  <div>
+                    <h4 className={`text-xs font-bold ${quest.completed ? 'line-through text-slate-400' : 'text-slate-200'}`}>
+                      {quest.title}
+                    </h4>
+                    <div className="flex items-center gap-2 text-[10px] text-slate-400 mt-0.5">
+                      <span>{quest.category}</span>
+                      <span>•</span>
+                      <span>+{quest.xp} XP</span>
+                    </div>
+                  </div>
+                </div>
+
+                <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${
+                  quest.priority === 'high' ? 'bg-amber-500/10 text-amber-300' : 'bg-slate-800 text-slate-400'
+                }`}>
+                  {quest.priority}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Health & Personal Habits */}
+        <div className="space-y-4">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-bold text-[#fdfbf7] flex items-center gap-2">
+              <Heart className="w-4 h-4 text-emerald-400" />
+              Health & Vitality Rituals
+            </h2>
+            <button 
+              onClick={() => onNavigate('habits')}
+              className="text-xs text-amber-400 hover:text-amber-300 font-medium"
+            >
+              View All Habits
+            </button>
+          </div>
+
+          <div className="space-y-3">
+            {habits.slice(0, 4).map((habit) => {
+              const todayStr = new Date().toISOString().split('T')[0];
+              const isDoneToday = habit.history && habit.history[todayStr];
+
+              return (
+                <div 
+                  key={habit.id}
+                  className="p-4 rounded-2xl bg-[#090f1e] border border-slate-800 flex items-center justify-between gap-3"
+                >
+                  <div className="flex items-center gap-3">
+                    <span className="p-2 rounded-xl bg-emerald-500/10 text-emerald-400">
+                      <Heart className="w-4 h-4" />
+                    </span>
+                    <div>
+                      <h4 className="text-xs font-bold text-slate-200">{habit.name}</h4>
+                      <p className="text-[10px] text-slate-400">{habit.description}</p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-3">
+                    <span className="text-xs font-bold text-amber-400 flex items-center gap-1">
+                      <Flame className="w-3.5 h-3.5 fill-amber-400" />
+                      {habit.streak || 0}d
+                    </span>
+                    <span className={`text-[10px] font-bold px-2 py-1 rounded-xl ${
+                      isDoneToday ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-800 text-slate-400'
+                    }`}>
+                      {isDoneToday ? 'Logged' : 'Pending'}
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+
+      {/* 5. Meaningful Personal-Growth Challenge */}
+      {growthChallenges.length > 0 && (
+        <div className="p-5 rounded-3xl bg-gradient-to-r from-indigo-950/40 via-purple-950/20 to-[#090f1e] border border-indigo-500/30 space-y-2">
+          <div className="flex items-center justify-between">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-400 flex items-center gap-1.5">
+              <Brain className="w-3.5 h-3.5" />
+              Daily Personal-Growth Challenge
+            </span>
+            <span className="text-xs font-bold text-indigo-300">+{growthChallenges[0].xp} XP</span>
+          </div>
+          <h3 className="text-sm font-bold text-[#fdfbf7]">{growthChallenges[0].title}</h3>
+          <p className="text-xs text-slate-300 leading-relaxed">{growthChallenges[0].description}</p>
+        </div>
+      )}
+
+      {/* 6. Evening Reflection Section */}
+      <div className="p-6 rounded-3xl bg-[#090f1e] border border-slate-800 space-y-4 shadow-xl">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <span className="p-2 rounded-xl bg-purple-500/10 text-purple-400">
+              <Moon className="w-4 h-4" />
+            </span>
+            <div>
+              <h3 className="text-sm font-bold text-[#fdfbf7]">Evening Reflection & Closing Ritual</h3>
+              <p className="text-xs text-slate-400">What did I accomplish? What did I learn? What should happen tomorrow?</p>
+            </div>
+          </div>
+
+          {isReflectionSaved && (
+            <span className="text-xs font-bold text-emerald-400 animate-pulse">
+              Reflection Saved!
+            </span>
+          )}
+        </div>
+
+        <form onSubmit={handleSaveReflection} className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+          <div>
+            <label className="block text-slate-400 font-semibold mb-1">What did I accomplish today?</label>
+            <textarea
+              rows={2}
+              value={reflectionInput.accomplished}
+              onChange={(e) => setReflectionInput({ ...reflectionInput, accomplished: e.target.value })}
+              className="w-full bg-slate-900 border border-slate-800 rounded-xl p-2.5 text-slate-200"
+            />
+          </div>
+
+          <div>
+            <label className="block text-slate-400 font-semibold mb-1">What did I learn today?</label>
+            <textarea
+              rows={2}
+              value={reflectionInput.learned}
+              onChange={(e) => setReflectionInput({ ...reflectionInput, learned: e.target.value })}
+              className="w-full bg-slate-900 border border-slate-800 rounded-xl p-2.5 text-slate-200"
+            />
+          </div>
+
+          <div>
+            <label className="block text-slate-400 font-semibold mb-1">What prevented or slowed progress?</label>
+            <textarea
+              rows={2}
+              value={reflectionInput.preventedProgress}
+              onChange={(e) => setReflectionInput({ ...reflectionInput, preventedProgress: e.target.value })}
+              className="w-full bg-slate-900 border border-slate-800 rounded-xl p-2.5 text-slate-200"
+            />
+          </div>
+
+          <div>
+            <label className="block text-slate-400 font-semibold mb-1">What should happen tomorrow?</label>
+            <textarea
+              rows={2}
+              value={reflectionInput.tomorrowPriorities}
+              onChange={(e) => setReflectionInput({ ...reflectionInput, tomorrowPriorities: e.target.value })}
+              className="w-full bg-slate-900 border border-slate-800 rounded-xl p-2.5 text-slate-200"
+            />
+          </div>
+
+          <div className="md:col-span-2 flex items-center justify-end">
+            <button
+              type="submit"
+              className="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold transition shadow-lg shadow-amber-500/20"
+            >
+              Save Evening Reflection
+            </button>
+          </div>
+        </form>
+      </div>
+
+      {/* Add Custom Quest Modal */}
+      {showAddQuestModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
+          <div className="bg-[#0c1527] border border-amber-500/30 rounded-3xl p-6 max-w-md w-full shadow-2xl space-y-4">
+            <h3 className="text-base font-bold text-[#fdfbf7]">Create Daily Mission Quest</h3>
+            
+            <form onSubmit={handleCreateQuest} className="space-y-3 text-xs">
+              <div>
+                <label className="block text-slate-400 mb-1 font-semibold">Quest Title</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="e.g. Outreach to 5 gym owners"
+                  value={newQuest.title}
+                  onChange={(e) => setNewQuest({ ...newQuest, title: e.target.value })}
+                  className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-slate-200"
+                />
+              </div>
+
+              <div>
+                <label className="block text-slate-400 mb-1 font-semibold">Description</label>
+                <textarea
+                  rows={2}
+                  value={newQuest.description}
+                  onChange={(e) => setNewQuest({ ...newQuest, description: e.target.value })}
+                  className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-slate-200"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-slate-400 mb-1 font-semibold">Priority Tier</label>
+                  <select
+                    value={newQuest.tier}
+                    onChange={(e) => setNewQuest({ ...newQuest, tier: e.target.value })}
+                    className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-slate-200"
+                  >
+                    <option value="top3">The Core Three (Top 3)</option>
+                    <option value="supporting">Supporting Quest</option>
+                    <option value="growth_challenge">Personal Growth</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-slate-400 mb-1 font-semibold">Category</label>
+                  <select
+                    value={newQuest.category}
+                    onChange={(e) => setNewQuest({ ...newQuest, category: e.target.value })}
+                    className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-slate-200"
+                  >
+                    <option value="Business Development">Business Development</option>
+                    <option value="Speaking & Influence">Speaking & Influence</option>
+                    <option value="Health & Fitness">Health & Fitness</option>
+                    <option value="Learning">Learning</option>
+                    <option value="Finance">Finance</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-slate-400 mb-1 font-semibold">Est. Duration (Mins)</label>
+                  <input
+                    type="number"
+                    value={newQuest.durationMins}
+                    onChange={(e) => setNewQuest({ ...newQuest, durationMins: Number(e.target.value) })}
+                    className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-slate-200"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-slate-400 mb-1 font-semibold">XP Reward</label>
+                  <input
+                    type="number"
+                    value={newQuest.xp}
+                    onChange={(e) => setNewQuest({ ...newQuest, xp: Number(e.target.value) })}
+                    className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-slate-200"
+                  />
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setShowAddQuestModal(false)}
+                  className="px-4 py-2 rounded-xl bg-slate-800 text-slate-300 font-semibold"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold"
+                >
+                  Add Quest
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
 }

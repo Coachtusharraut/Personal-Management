@@ -1,14 +1,21 @@
 {
-  "name": "GO EAGLE · ReshapeNation Team Tracker",
-  "short_name": "GO EAGLE",
-  "description": "Daily missions, team activity, XP and leaderboards.",
+  "name": "Tushar LifeOS · Personal Command & Workout",
+  "short_name": "LifeOS",
+  "description": "Personal missions, daily habits, and adaptive morning Workout Studio.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "display_override": ["standalone", "minimal-ui"],
-  "orientation": "portrait",
-  "background_color": "#070e1c",
-  "theme_color": "#091a35",
-  "categories": ["business", "productivity"],
-  "icons": [{"src": "/eagle-icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable"}]
+  "orientation": "any",
+  "background_color": "#070b14",
+  "theme_color": "#070b14",
+  "categories": ["health", "fitness", "productivity"],
+  "icons": [
+    {
+      "src": "/lifeos-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
 }
