@@ -14,17 +14,21 @@ export default function AuthGate({ loading = false }) {
       await loginWithGoogle();
     } catch (err) {
       console.error(err);
-      setError(err?.code === 'auth/unauthorized-domain'
-        ? 'This website domain is not yet authorised in Firebase Authentication. Add coachtusharraut.com and your Firebase Hosting domain under Firebase Console → Authentication → Settings → Authorised domains.'
-        : err?.message || 'Google sign-in could not be completed. Please try again.');
+      if (err?.code === 'auth/unauthorized-domain') {
+        setError('This website domain is not yet authorised in Firebase Authentication. Add coachtusharraut.com and your Firebase Hosting domain under Firebase Console → Authentication → Settings → Authorised domains.');
+      } else if (err?.code === 'auth/popup-blocked') {
+        setError('Pop-up was blocked by the browser. Allow pop-ups for this site in Chrome settings, then tap Continue with Google again.');
+      } else {
+        setError(err?.message || 'Google sign-in could not be completed. Please try again.');
+      }
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <main className="min-h-screen bg-[#07101e] text-white flex items-center justify-center px-4 py-10">
-      <div className="w-full max-w-xl">
+    <main className="min-h-[100dvh] bg-[#07101e] text-white flex overflow-y-auto px-4 py-6">
+      <div className="w-full max-w-xl m-auto">
         <div className="rounded-[30px] border border-amber-300/20 bg-gradient-to-br from-[#12213a] via-[#0a1425] to-[#11172b] p-7 sm:p-10 shadow-2xl">
           <div className="flex items-center gap-3 mb-8">
             <div className="w-12 h-12 rounded-2xl bg-amber-300 text-[#091a35] grid place-items-center shadow-lg"><Swords size={25}/></div>
