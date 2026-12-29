@@ -23,8 +23,13 @@ export default function BossChallengeView({ missionState, onNavigate }) {
   const revenueCollected = campaign?.financials?.collected || 0;
   const consultationsCompleted = campaign?.activity?.consultationsCompleted || 0;
   const questsDone = dailyQuests.filter(q => q.completed).length;
+  const workoutCompletions = Number(missionState?.workoutCompletions || 0);
 
-  const totalDamageDealt = revenueCollected + (consultationsCompleted * 2500) + (questsDone * 500);
+  const totalDamageDealt =
+    revenueCollected +
+    consultationsCompleted * 2500 +
+    questsDone * 500 +
+    workoutCompletions * 500;
   const remainingHp = Math.max(0, boss.totalHp - totalDamageDealt);
   const hpPercent = Math.round((remainingHp / boss.totalHp) * 100);
   const isDefeated = remainingHp === 0;
@@ -66,7 +71,7 @@ export default function BossChallengeView({ missionState, onNavigate }) {
       </div>
 
       {/* Real-World Combat Mechanics */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
         <div className="p-6 rounded-3xl bg-[#090f1e] border border-slate-800 space-y-3 shadow-xl">
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold text-amber-400">Rupee Collected Strike</span>
@@ -103,6 +108,19 @@ export default function BossChallengeView({ missionState, onNavigate }) {
           </div>
           <p className="text-xs text-slate-400">
             {questsDone} daily quests executed × 500 HP steady tactical strikes.
+          </p>
+        </div>
+
+        <div className="p-6 rounded-3xl bg-[#090f1e] border border-slate-800 space-y-3 shadow-xl">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold text-rose-400">Workout Consistency Strike</span>
+            <Heart className="w-4 h-4 text-rose-400" />
+          </div>
+          <div className="text-2xl font-black text-[#fdfbf7]">
+            {(workoutCompletions * 500).toLocaleString('en-IN')} HP
+          </div>
+          <p className="text-xs text-slate-400">
+            {workoutCompletions} completed workouts × 500 HP metabolic strength strike.
           </p>
         </div>
       </div>

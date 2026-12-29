@@ -109,6 +109,10 @@ export async function exportAllData(userId) {
   }
   const mission=await getDoc(doc(db,'users',userId,'lifeos_mission','primary'));
   result.lifeos_mission=mission.exists()?mission.data():null;
+  const workoutConfig=await getDoc(doc(db,'users',userId,'workout_meta','config'));
+  result.workout_config=workoutConfig.exists()?workoutConfig.data():null;
+  const workoutLogsSnap=await getDocs(collection(db,'users',userId,'workout_logs'));
+  result.workout_logs=workoutLogsSnap.docs.map(item=>({id:item.id,...item.data()}));
   return JSON.stringify(result,null,2);
 }
 
@@ -130,6 +134,20 @@ export async function importAllData(userId,jsonString) {
   }
   if(parsed.lifeos_mission && typeof parsed.lifeos_mission==='object'){
     await setDoc(doc(db,'users',userId,'lifeos_mission','primary'),parsed.lifeos_mission,{merge:false});
+  }
+  if(parsed.workout_config && typeof parsed.workout_config==='object'){
+    await setDoc(doc(db,'users',userId,'workout_meta','config'),parsed.workout_config,{merge:false});
+  }
+  if(Array.isArray(parsed.workout_logs)){
+    for(let start=0;start<parsed.workout_logs.length;start+=400){
+      const batch=writeBatch(db);
+      parsed.workout_logs.slice(start,start+400).forEach(item=>{
+        const {id,...data}=item;
+        const ref=doc(db,'users',userId,'workout_logs',String(id||data.date));
+        batch.set(ref,data,{merge:true});
+      });
+      await batch.commit();
+    }
   }
   return true;
 }
@@ -170,7 +188,7 @@ export function getCoreIboCount(ibos, teamId) {
 
 export async function clearAllUserData(userId) {
   requireOwner(userId);
-  for(const collectionName of DATA_COLLECTIONS){
+  for(const collectionName of [...DATA_COLLECTIONS,'workout_logs']){
     const colRef=collection(db,'users',userId,collectionName);
     const snapshot=await getDocs(colRef);
     for(let start=0;start<snapshot.docs.length;start+=400){
@@ -178,7 +196,8 @@ export async function clearAllUserData(userId) {
       snapshot.docs.slice(start,start+400).forEach(item=>batch.delete(item.ref));
       await batch.commit();
     }
-    writeCache(userId,collectionName,[]);
+    if(DATA_COLLECTIONS.includes(collectionName)) writeCache(userId,collectionName,[]);
   }
   await deleteDoc(doc(db,'users',userId,'lifeos_mission','primary'));
+  await deleteDoc(doc(db,'users',userId,'workout_meta','config'));
 }
