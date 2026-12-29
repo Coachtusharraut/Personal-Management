@@ -21,10 +21,18 @@ import {
   Zap,
   Coffee,
   Sun,
-  Moon
+  Moon,
+  Dumbbell,
+  Monitor
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { INITIAL_DAILY_QUESTS, INITIAL_EVENING_REFLECTION } from '../firebase/missionService';
+import {
+  WORKOUT_ROUTINE_SEED,
+  computeWorkoutStats,
+  getIstDateKey,
+  getIstDayKey
+} from '../utils/workoutSchedule';
 
 export default function DashboardView({ 
   missionState, 
@@ -34,7 +42,10 @@ export default function DashboardView({
   expenses = [], 
   goals = [], 
   onNavigate,
-  onOpenQuickAdd 
+  onOpenQuickAdd,
+  workoutConfig = null,
+  workoutLogs = {},
+  onLaunchWorkout
 }) {
   const [reflectionInput, setReflectionInput] = useState(
     missionState?.eveningReflection || INITIAL_EVENING_REFLECTION
@@ -69,6 +80,20 @@ export default function DashboardView({
   const completedCount = dailyQuests.filter(q => q.completed).length;
   const totalCount = dailyQuests.length;
   const completionPercentage = totalCount ? Math.round((completedCount / totalCount) * 100) : 0;
+
+  const todayDateKey = getIstDateKey();
+  const todayDayKey = getIstDayKey();
+  const workoutRoutine = workoutConfig?.routine || WORKOUT_ROUTINE_SEED;
+  const todayWorkout = workoutRoutine.find((d) => d.dayKey === todayDayKey) || workoutRoutine[0];
+  const todayWorkoutLog = workoutLogs?.[todayDateKey] || null;
+  const workoutStats = computeWorkoutStats(
+    workoutLogs,
+    workoutRoutine,
+    todayDateKey,
+    workoutConfig?.gamification
+  );
+  const workoutMinsDone = Math.floor((Number(todayWorkoutLog?.activeSeconds) || 0) / 60);
+  const workoutTargetMins = todayWorkout?.durationMinutes || todayWorkout?.optionalDurationMinutes || 20;
 
   // Handle completing a quest
   const handleToggleQuest = (questId) => {
@@ -241,6 +266,82 @@ export default function DashboardView({
               <span className="font-bold text-[#fdfbf7]">{completedCount}/{totalCount} Quests ({completionPercentage}%)</span>
             </div>
           </div>
+        </div>
+      </div>
+
+      {/* 1b. Today's Personalized Workout Launch Strip */}
+      <div className="p-5 rounded-3xl bg-gradient-to-r from-[#0e1b33] via-[#091224] to-[#13182b] border border-amber-400/35 flex flex-col lg:flex-row lg:items-center justify-between gap-4 shadow-xl">
+        <div className="flex items-start gap-3.5">
+          <span className="p-3 rounded-2xl bg-amber-400/15 text-amber-300 border border-amber-400/30 flex-shrink-0">
+            <Dumbbell className="w-5 h-5" />
+          </span>
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-extrabold text-amber-300 uppercase tracking-wider">
+                Today’s Workout · {todayWorkout.dayLabel}
+              </span>
+              <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 text-[10px] font-bold">
+                {workoutStats.currentStreak}d Streak
+              </span>
+              {workoutStats.recentMissedDays.length > 0 && todayWorkoutLog?.status !== 'completed' && todayWorkoutLog?.status !== 'spark_5min' && (
+                <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-200 border border-amber-400/40 text-[10px] font-bold">
+                  Missed yesterday? Just 5 min restarts it
+                </span>
+              )}
+            </div>
+            <h2 className="text-base sm:text-lg font-extrabold text-white">
+              {todayWorkout.focus} · {workoutMinsDone}/{workoutTargetMins} min
+            </h2>
+            <p className="text-xs text-slate-400">
+              {todayWorkout.instructor} · Don’t chase exhaustion—chase consistency.
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {onLaunchWorkout && (
+            <button
+              type="button"
+              onClick={() =>
+                onLaunchWorkout({
+                  dayPlan: todayWorkout,
+                  dateKey: todayDateKey,
+                  layout: 'landscape',
+                  autoplay: true
+                })
+              }
+              className="min-h-[40px] px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs flex items-center gap-1.5 shadow-lg shadow-amber-500/20 transition"
+            >
+              <Monitor className="w-3.5 h-3.5" />
+              <span>Start in Landscape</span>
+            </button>
+          )}
+          {onLaunchWorkout && (
+            <button
+              type="button"
+              onClick={() =>
+                onLaunchWorkout({
+                  dayPlan: todayWorkout,
+                  dateKey: todayDateKey,
+                  layout: 'landscape',
+                  sparkGoalOnly: true,
+                  autoplay: true
+                })
+              }
+              className="min-h-[40px] px-3.5 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/35 font-bold text-xs flex items-center gap-1.5 transition"
+            >
+              <Zap className="w-3.5 h-3.5" />
+              <span>5-Min Spark</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => onNavigate('workout')}
+            className="min-h-[40px] px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-200 border border-slate-700 font-bold text-xs flex items-center gap-1"
+          >
+            <span>Workout Studio</span>
+            <ChevronRight className="w-3.5 h-3.5" />
+          </button>
         </div>
       </div>
 

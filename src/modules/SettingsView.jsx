@@ -224,6 +224,25 @@ export default function SettingsView() {
           </div>
         )}
       </div>
+
+      {/* Connected Apps & Team Tracker */}
+      <div className="glass-card p-6 rounded-3xl border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h3 className="text-xs font-bold text-amber-300 uppercase tracking-wider">
+            ReshapeNation GO EAGLE Team Tracker
+          </h3>
+          <p className="text-xs text-slate-400 mt-1">
+            Your shared ReshapeNation GO EAGLE team leaderboard stays available at <code className="text-slate-200">/go-eagle.html</code>.
+          </p>
+        </div>
+        <a
+          href="/go-eagle.html"
+          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-amber-300 text-xs font-bold border border-amber-500/30 transition flex-shrink-0"
+        >
+          <span>Open GO EAGLE</span>
+          <ExternalLink className="w-3.5 h-3.5" />
+        </a>
+      </div>
     </div>
   );
 }
