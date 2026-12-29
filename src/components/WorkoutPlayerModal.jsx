@@ -15,7 +15,11 @@ import {
   Volume2,
   X
 } from 'lucide-react';
-import { evaluatePlaybackMilestone, extractYoutubeVideoId } from '../utils/workoutSchedule';
+import {
+  evaluatePlaybackMilestone,
+  extractYoutubeVideoId,
+  resolveResumeStartSec
+} from '../utils/workoutSchedule';
 
 let ytApiPromise = null;
 
@@ -131,6 +135,58 @@ export default function WorkoutPlayerModal({
     setIsMutedBanner(false);
   }, [isOpen, dayPlan?.dayKey, dateKey]);
 
+  // Reconcile late-arriving existingLog without overwriting active playback progress
+  useEffect(() => {
+    if (!isOpen || !existingLog) return;
+    const incomingActive = Number(existingLog.activeSeconds) || 0;
+    if (incomingActive > activeSecondsRef.current) {
+      activeSecondsRef.current = incomingActive;
+      setActiveSeconds(incomingActive);
+    }
+    const incomingPos = Number(existingLog.lastPositionSec) || 0;
+    if (lastPosRef.current === 0 && incomingPos > 0) {
+      lastPosRef.current = incomingPos;
+    }
+    const incomingDur = Number(existingLog.videoDurationSec) || 0;
+    if (incomingDur > durationRef.current) {
+      durationRef.current = incomingDur;
+      setVideoDurationSec(incomingDur);
+    }
+    const STATUS_RANK = {
+      not_started: 0,
+      in_progress: 1,
+      rest_day: 2,
+      skipped_recovered: 2,
+      spark_5min: 3,
+      completed: 4
+    };
+    if ((STATUS_RANK[existingLog.status] || 0) > (STATUS_RANK[statusRef.current] || 0)) {
+      statusRef.current = existingLog.status;
+      if (existingLog.status === 'spark_5min' || existingLog.status === 'completed') {
+        sparkCelebratedRef.current = true;
+      }
+      if (existingLog.status === 'completed') {
+        completeCelebratedRef.current = true;
+      }
+    }
+    const incomingXp = Number(existingLog.xpAwarded) || 0;
+    if (incomingXp > xpRef.current) {
+      xpRef.current = incomingXp;
+    }
+    if (!notesRef.current && existingLog.notes) {
+      notesRef.current = existingLog.notes;
+      setNotes(existingLog.notes);
+    }
+  }, [
+    isOpen,
+    existingLog?.activeSeconds,
+    existingLog?.lastPositionSec,
+    existingLog?.videoDurationSec,
+    existingLog?.status,
+    existingLog?.xpAwarded,
+    existingLog?.notes
+  ]);
+
   // Manage native <dialog> top-layer modal open/close cleanly
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -158,6 +214,8 @@ export default function WorkoutPlayerModal({
     return () => document.removeEventListener('fullscreenchange', onFsChange);
   }, []);
 
+  const flushProgressRef = useRef(null);
+
   const flushProgress = async ({ isEnded = false, forceComplete = false } = {}) => {
     if (!onSaveProgress || !dayPlan || !dateKey) return;
     setSaving(true);
@@ -182,6 +240,8 @@ export default function WorkoutPlayerModal({
       setSaving(false);
     }
   };
+
+  flushProgressRef.current = flushProgress;
 
   const enterLandscapeFullscreen = async () => {
     setLayoutMode('landscape');
@@ -232,7 +292,13 @@ export default function WorkoutPlayerModal({
       mountEl.className = 'w-full h-full';
       ytHostRef.current.replaceChildren(mountEl);
 
-      const startSec = Math.max(0, Math.floor(Number(existingLog?.lastPositionSec) || 0));
+      const initialDuration =
+        Number(existingLog?.videoDurationSec) ||
+        (Number(dayPlan?.durationMinutes) || Number(dayPlan?.optionalDurationMinutes) || 20) * 60;
+      const startSec = resolveResumeStartSec(
+        Number(existingLog?.lastPositionSec) || 0,
+        initialDuration
+      );
 
       const player = new YT.Player(mountEl, {
         host: 'https://www.youtube-nocookie.com',
@@ -247,7 +313,7 @@ export default function WorkoutPlayerModal({
           iv_load_policy: 3,
           controls: 1,
           fs: 1,
-          start: startSec > 5 ? startSec : undefined,
+          start: startSec > 0 ? startSec : undefined,
           origin: window.location.origin
         },
         events: {
@@ -285,14 +351,15 @@ export default function WorkoutPlayerModal({
                 setVideoDurationSec(dur);
                 durationRef.current = dur;
               }
-            } else if (e.data === YT.PlayerState.PAUSED) {
+            } else {
               setIsPlaying(false);
-              lastPosRef.current = Math.floor(e.target.getCurrentTime?.() || lastPosRef.current);
-              flushProgress();
-            } else if (e.data === YT.PlayerState.ENDED) {
-              setIsPlaying(false);
-              lastPosRef.current = Math.floor(e.target.getDuration?.() || lastPosRef.current);
-              flushProgress({ isEnded: true });
+              if (e.data === YT.PlayerState.PAUSED) {
+                lastPosRef.current = Math.floor(e.target.getCurrentTime?.() || lastPosRef.current);
+                flushProgressRef.current?.();
+              } else if (e.data === YT.PlayerState.ENDED) {
+                lastPosRef.current = Math.floor(e.target.getDuration?.() || lastPosRef.current);
+                flushProgressRef.current?.({ isEnded: true });
+              }
             }
           }
         }
@@ -340,19 +407,19 @@ export default function WorkoutPlayerModal({
       });
 
       if (nextActive === 30) {
-        flushProgress();
+        flushProgressRef.current?.();
       } else if (check.unlockedSpark && !sparkCelebratedRef.current) {
         sparkCelebratedRef.current = true;
         confetti({ particleCount: 45, spread: 60, origin: { y: 0.7 } });
         setAnnouncement('5-Minute Spark unlocked! Your daily streak is protected.');
-        flushProgress();
+        flushProgressRef.current?.();
       } else if (check.completedNow && !completeCelebratedRef.current) {
         completeCelebratedRef.current = true;
         confetti({ particleCount: 90, spread: 80, origin: { y: 0.65 } });
         setAnnouncement('Workout completed! Full XP and streak progress saved.');
-        flushProgress();
+        flushProgressRef.current?.();
       } else if (nextActive % 10 === 0) {
-        flushProgress();
+        flushProgressRef.current?.();
       }
     }, 1000);
 
@@ -531,13 +598,16 @@ export default function WorkoutPlayerModal({
               autoPlay={autoplay}
               className="w-full h-full object-contain bg-black"
               onPlay={() => setIsPlaying(true)}
+              onPlaying={() => setIsPlaying(true)}
+              onWaiting={() => setIsPlaying(false)}
+              onStalled={() => setIsPlaying(false)}
               onPause={() => {
                 setIsPlaying(false);
-                flushProgress();
+                flushProgressRef.current?.();
               }}
               onEnded={() => {
                 setIsPlaying(false);
-                flushProgress({ isEnded: true });
+                flushProgressRef.current?.({ isEnded: true });
               }}
               onLoadedMetadata={(e) => {
                 const dur = Math.floor(e.currentTarget.duration || 0);
@@ -545,8 +615,9 @@ export default function WorkoutPlayerModal({
                   setVideoDurationSec(dur);
                   durationRef.current = dur;
                 }
-                if (lastPosRef.current > 5 && lastPosRef.current < dur - 5) {
-                  e.currentTarget.currentTime = lastPosRef.current;
+                const resumeSec = resolveResumeStartSec(lastPosRef.current, dur);
+                if (resumeSec > 0) {
+                  e.currentTarget.currentTime = resumeSec;
                 }
               }}
             />

@@ -31,7 +31,8 @@ import {
   WORKOUT_ROUTINE_SEED,
   computeWorkoutStats,
   getIstDateKey,
-  getIstDayKey
+  getIstDayKey,
+  shiftDateKey
 } from '../utils/workoutSchedule';
 
 export default function DashboardView({ 
@@ -283,7 +284,9 @@ export default function DashboardView({
               <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 text-[10px] font-bold">
                 {workoutStats.currentStreak}d Streak
               </span>
-              {workoutStats.recentMissedDays.length > 0 && todayWorkoutLog?.status !== 'completed' && todayWorkoutLog?.status !== 'spark_5min' && (
+              {workoutStats.recentMissedDays.some((m) => m.date === shiftDateKey(todayDateKey, -1)) &&
+                todayWorkoutLog?.status !== 'completed' &&
+                todayWorkoutLog?.status !== 'spark_5min' && (
                 <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-200 border border-amber-400/40 text-[10px] font-bold">
                   Missed yesterday? Just 5 min restarts it
                 </span>
@@ -519,7 +522,7 @@ export default function DashboardView({
 
           <div className="space-y-3">
             {habits.slice(0, 4).map((habit) => {
-              const todayStr = new Date().toISOString().split('T')[0];
+              const todayStr = todayDateKey;
               const isDoneToday = habit.history && habit.history[todayStr];
 
               return (

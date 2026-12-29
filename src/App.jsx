@@ -24,7 +24,8 @@ import {
   getIstDayKey,
   getIstMinuteOfDay,
   parseWorkoutDeepLink,
-  pickFriendlyReminderCopy
+  pickFriendlyReminderCopy,
+  shiftDateKey
 } from './utils/workoutSchedule';
 import Navbar from './components/Navbar';
 import Sidebar, { NAV_ITEMS } from './components/Sidebar';
@@ -173,7 +174,7 @@ export default function App() {
 
   // Consume deep-link query params (?tab=workout&day=...&autoplay=1&layout=landscape&spark=1&action=snooze15)
   useEffect(() => {
-    if (!user || !workoutConfig || !pendingDeepLink) return;
+    if (!user || !workoutConfig || !missionState || !pendingDeepLink) return;
     const dl = pendingDeepLink;
     if (!dl.tab && !dl.day && !dl.action && !dl.autoplay) return;
 
@@ -203,7 +204,7 @@ export default function App() {
     if (window.location.search) {
       window.history.replaceState({}, '', window.location.pathname);
     }
-  }, [user, workoutConfig, pendingDeepLink]);
+  }, [user, workoutConfig, missionState, pendingDeepLink]);
 
   // Listen for foreground FCM pushes while app is open
   useEffect(() => {
@@ -291,8 +292,9 @@ export default function App() {
       const routine = workoutConfig?.routine || WORKOUT_ROUTINE_SEED;
       const dayPlan = routine.find((d) => d.dayKey === dayKey) || routine[0];
       const stats = computeWorkoutStats(workoutLogs, routine, dayDateKey, workoutConfig?.gamification);
+      const yesterdayKey = shiftDateKey(dayDateKey, -1);
       const missedYesterday = stats.recentMissedDays.some(
-        (m) => m.date !== dayDateKey
+        (m) => m.date === yesterdayKey
       );
       const copy = pickFriendlyReminderCopy({
         dayPlan,

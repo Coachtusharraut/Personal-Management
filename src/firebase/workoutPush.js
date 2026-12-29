@@ -1,8 +1,8 @@
 import { getMessaging, getToken, isSupported, onMessage } from 'firebase/messaging';
 import app from './config';
 import { saveWorkoutConfig } from './workoutService';
-import { getIstDateKey, getDayKeyForDateKey, shiftDateKey, WORKOUT_ROUTINE_SEED } from '../utils/workoutSchedule';
-import { buildCalendarWorkoutEventPayload } from '../utils/workoutStateHelpers';
+import { getIstDateKey, shiftDateKey, WORKOUT_ROUTINE_SEED } from '../utils/workoutSchedule';
+import { planCalendarSyncOperations } from '../utils/workoutStateHelpers';
 
 export async function registerWorkoutPush(userId, customVapidKey = '') {
   if (typeof window === 'undefined' || !('Notification' in window) || !('serviceWorker' in navigator)) {
@@ -110,8 +110,6 @@ export async function syncWorkoutCalendarWeek({
   }
 
   const todayKey = getIstDateKey();
-  const routineByDay = Object.fromEntries((routine || WORKOUT_ROUTINE_SEED).map((r) => [r.dayKey, r]));
-
   const timeMin = `${todayKey}T00:00:00+05:30`;
   const endDateKey = shiftDateKey(todayKey, 7);
   const timeMax = `${endDateKey}T23:59:59+05:30`;
@@ -135,38 +133,51 @@ export async function syncWorkoutCalendarWeek({
     if (taggedDate) existingByDate[taggedDate] = item;
   }
 
+  const ops = planCalendarSyncOperations({
+    todayKey,
+    routine,
+    adaptiveTargetTime,
+    sundayReminderMode,
+    existingByDate,
+    appOrigin
+  });
+
   let createdCount = 0;
   let updatedCount = 0;
+  let deletedCount = 0;
 
-  for (let offset = 0; offset < 7; offset++) {
-    const dateKey = shiftDateKey(todayKey, offset);
-    const dayKey = getDayKeyForDateKey(dateKey);
-    const dayPlan = routineByDay[dayKey];
-    if (!dayPlan) continue;
-    if (dayPlan.isRestDay && sundayReminderMode === 'silent') continue;
-
-    const payload = buildCalendarWorkoutEventPayload({
-      dateKey,
-      dayPlan,
-      adaptiveTargetTime,
-      appOrigin
-    });
-
-    const existing = existingByDate[dateKey];
-    if (existing?.id) {
+  for (const op of ops) {
+    if (op.action === 'delete') {
+      const delRes = await fetch(
+        `https://www.googleapis.com/calendar/v3/calendars/primary/events/${encodeURIComponent(op.eventId)}`,
+        {
+          method: 'DELETE',
+          headers: { Authorization: `Bearer ${accessToken}` }
+        }
+      );
+      if (!delRes.ok && delRes.status !== 404 && delRes.status !== 410) {
+        const errJson = await delRes.json().catch(() => ({}));
+        throw new Error(errJson?.error?.message || 'Could not remove disabled Sunday workout alert.');
+      }
+      deletedCount++;
+    } else if (op.action === 'patch') {
       const patchRes = await fetch(
-        `https://www.googleapis.com/calendar/v3/calendars/primary/events/${encodeURIComponent(existing.id)}`,
+        `https://www.googleapis.com/calendar/v3/calendars/primary/events/${encodeURIComponent(op.eventId)}`,
         {
           method: 'PATCH',
           headers: {
             Authorization: `Bearer ${accessToken}`,
             'Content-Type': 'application/json'
           },
-          body: JSON.stringify(payload)
+          body: JSON.stringify(op.payload)
         }
       );
-      if (patchRes.ok) updatedCount++;
-    } else {
+      if (!patchRes.ok) {
+        const errJson = await patchRes.json().catch(() => ({}));
+        throw new Error(errJson?.error?.message || 'Could not update Google Calendar workout event.');
+      }
+      updatedCount++;
+    } else if (op.action === 'create') {
       const createRes = await fetch(
         'https://www.googleapis.com/calendar/v3/calendars/primary/events',
         {
@@ -175,12 +186,16 @@ export async function syncWorkoutCalendarWeek({
             Authorization: `Bearer ${accessToken}`,
             'Content-Type': 'application/json'
           },
-          body: JSON.stringify(payload)
+          body: JSON.stringify(op.payload)
         }
       );
-      if (createRes.ok) createdCount++;
+      if (!createRes.ok) {
+        const errJson = await createRes.json().catch(() => ({}));
+        throw new Error(errJson?.error?.message || 'Could not create Google Calendar workout event.');
+      }
+      createdCount++;
     }
   }
 
-  return { createdCount, updatedCount };
+  return { createdCount, updatedCount, deletedCount };
 }

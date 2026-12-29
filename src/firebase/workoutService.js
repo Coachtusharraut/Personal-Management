@@ -19,17 +19,59 @@ import {
 import {
   appendMorningOpenHistory,
   buildSyncedWorkoutHabitState,
-  computeMissionXpUpdate
+  computeMissionXpUpdate,
+  resolveEffectiveMissionState
 } from '../utils/workoutStateHelpers';
 
 export {
   appendMorningOpenHistory,
   buildSyncedWorkoutHabitState,
-  computeMissionXpUpdate
+  computeMissionXpUpdate,
+  resolveEffectiveMissionState
 };
 
 const getConfigCacheKey = (userId) => `tushar_lifeos_${userId || 'guest'}_workout_config`;
 const getLogsCacheKey = (userId) => `tushar_lifeos_${userId || 'guest'}_workout_logs`;
+const getHabitDatesCacheKey = (userId) => `tushar_lifeos_${userId || 'guest'}_workout_habit_dates`;
+const getMissionCacheKey = (userId) => `tushar_lifeos_${userId || 'guest'}_state`;
+
+const STATUS_RANK = {
+  not_started: 0,
+  in_progress: 1,
+  rest_day: 2,
+  skipped_recovered: 2,
+  spark_5min: 3,
+  completed: 4
+};
+
+const saveQueues = new Map();
+function enqueueUserWrite(userId, task) {
+  const key = userId || 'guest';
+  const prev = saveQueues.get(key) || Promise.resolve();
+  const next = prev.catch(() => {}).then(task);
+  saveQueues.set(key, next);
+  return next;
+}
+
+function mergeExistingLog(a = {}, b = {}) {
+  const statusA = a?.status || 'not_started';
+  const statusB = b?.status || 'not_started';
+  const status = (STATUS_RANK[statusB] || 0) >= (STATUS_RANK[statusA] || 0) ? statusB : statusA;
+  return {
+    ...a,
+    ...b,
+    status,
+    activeSeconds: Math.max(Number(a?.activeSeconds) || 0, Number(b?.activeSeconds) || 0),
+    videoDurationSec: Math.max(Number(a?.videoDurationSec) || 0, Number(b?.videoDurationSec) || 0),
+    completionPct: Math.max(Number(a?.completionPct) || 0, Number(b?.completionPct) || 0),
+    xpAwarded: Math.max(Number(a?.xpAwarded) || 0, Number(b?.xpAwarded) || 0),
+    habitSynced: Boolean(a?.habitSynced || b?.habitSynced),
+    openedFromNotification: Boolean(a?.openedFromNotification || b?.openedFromNotification),
+    backfilled: Boolean(a?.backfilled || b?.backfilled),
+    startedAt: a?.startedAt || b?.startedAt,
+    completedAt: a?.completedAt || b?.completedAt || null
+  };
+}
 
 function buildDefaultConfig() {
   return {
@@ -140,7 +182,7 @@ export function subscribeWorkoutLogs(userId, callback) {
   );
 }
 
-export async function saveWorkoutConfig(userId, updates) {
+async function writeWorkoutConfigDirect(userId, updates) {
   if (!userId) return null;
   const cacheKey = getConfigCacheKey(userId);
   const current = mergeWithSeedConfig(readJsonCache(cacheKey, buildDefaultConfig()));
@@ -165,6 +207,11 @@ export async function saveWorkoutConfig(userId, updates) {
     console.warn('Could not save workout config to Firestore:', err);
   }
   return next;
+}
+
+export function saveWorkoutConfig(userId, updates) {
+  if (!userId) return Promise.resolve(null);
+  return enqueueUserWrite(userId, () => writeWorkoutConfigDirect(userId, updates));
 }
 
 export async function recordMorningOpen(userId, config, source = 'manual') {
@@ -196,7 +243,7 @@ export async function snoozeWorkoutReminders(userId, minutes = 15) {
   return until;
 }
 
-export async function saveWorkoutProgress({
+export function saveWorkoutProgress({
   userId,
   dateKey,
   dayPlan,
@@ -213,117 +260,182 @@ export async function saveWorkoutProgress({
   workoutConfig = null,
   allLogs = {}
 }) {
-  if (!userId || !dateKey || !dayPlan) return null;
+  if (!userId || !dateKey || !dayPlan) return Promise.resolve(null);
 
-  const existingLog = allLogs?.[dateKey] || {};
-  const milestone = evaluatePlaybackMilestone({
-    activeSeconds,
-    targetMinutes: dayPlan.durationMinutes,
-    videoDurationSec,
-    isEnded,
-    forceComplete,
-    isRestDay: Boolean(dayPlan.isRestDay),
-    currentStatus: existingLog.status || 'not_started',
-    currentXpAwarded: existingLog.xpAwarded || 0
-  });
+  return enqueueUserWrite(userId, async () => {
+    const logsCacheKey = getLogsCacheKey(userId);
+    const cachedLogs = readJsonCache(logsCacheKey, {});
+    const mergedAllLogs = { ...cachedLogs, ...(allLogs || {}) };
+    const existingLog = mergeExistingLog(allLogs?.[dateKey] || {}, cachedLogs?.[dateKey] || {});
 
-  const nextLog = {
-    date: dateKey,
-    dayKey: dayPlan.dayKey,
-    focus: dayPlan.focus,
-    instructor: dayPlan.instructor,
-    videoId: dayPlan.youtubeId,
-    targetMinutes: dayPlan.durationMinutes || dayPlan.optionalDurationMinutes || 20,
-    activeSeconds: Math.max(Number(existingLog.activeSeconds) || 0, Math.floor(Number(activeSeconds) || 0)),
-    lastPositionSec: Math.max(0, Math.floor(Number(lastPositionSec) || 0)),
-    videoDurationSec: Math.max(Number(existingLog.videoDurationSec) || 0, Math.floor(Number(videoDurationSec) || 0)),
-    completionPct: Math.max(Number(existingLog.completionPct) || 0, milestone.completionPct),
-    status: milestone.status,
-    startedAt: existingLog.startedAt || new Date().toISOString(),
-    completedAt:
-      milestone.status === 'completed'
-        ? existingLog.completedAt || new Date().toISOString()
-        : existingLog.completedAt || null,
-    openedFromNotification: Boolean(existingLog.openedFromNotification || openedFromNotification),
-    notes: notes !== undefined ? notes : existingLog.notes || '',
-    xpAwarded: Math.max(Number(existingLog.xpAwarded) || 0, milestone.targetXp),
-    backfilled: Boolean(existingLog.backfilled || backfilled),
-    updatedAt: new Date().toISOString()
-  };
+    const milestone = evaluatePlaybackMilestone({
+      activeSeconds,
+      targetMinutes: dayPlan.durationMinutes,
+      videoDurationSec,
+      isEnded,
+      forceComplete,
+      isRestDay: Boolean(dayPlan.isRestDay),
+      currentStatus: existingLog.status || 'not_started',
+      currentXpAwarded: existingLog.xpAwarded || 0
+    });
 
-  const logsCacheKey = getLogsCacheKey(userId);
-  const nextLogsMap = { ...(allLogs || {}), [dateKey]: nextLog };
-  writeJsonCache(logsCacheKey, nextLogsMap);
+    const nextStatus =
+      (STATUS_RANK[milestone.status] || 0) >= (STATUS_RANK[existingLog.status] || 0)
+        ? milestone.status
+        : existingLog.status;
 
-  try {
-    await setDoc(doc(db, 'users', userId, 'workout_logs', dateKey), nextLog, { merge: true });
-  } catch (err) {
-    console.warn('Could not persist workout log to Firestore:', err);
-  }
-
-  // Silence remaining nudges for today once workout is active
-  const todayKey = getIstDateKey();
-  const nextStats = computeWorkoutStats(
-    nextLogsMap,
-    workoutConfig?.routine || WORKOUT_ROUTINE_SEED,
-    todayKey,
-    workoutConfig?.gamification
-  );
-
-  const configPatch = {
-    gamification: {
-      currentStreak: nextStats.currentStreak,
-      longestStreak: nextStats.longestStreak,
-      streakShields: nextStats.streakShields,
-      fullCompletionsTowardShield: nextStats.fullCompletionsTowardShield,
-      totalWorkoutsCompleted: nextStats.totalWorkoutsCompleted,
-      totalActiveMinutes: nextStats.totalActiveMinutes,
-      unlockedBadges: nextStats.unlockedBadges
-    }
-  };
-  if (dateKey === todayKey && milestone.status !== 'not_started') {
-    configPatch.reminderSettings = {
-      snoozedUntil: null
+    const nextLog = {
+      date: dateKey,
+      dayKey: dayPlan.dayKey,
+      focus: dayPlan.focus,
+      instructor: dayPlan.instructor,
+      videoId: dayPlan.youtubeId,
+      targetMinutes: dayPlan.durationMinutes || dayPlan.optionalDurationMinutes || 20,
+      activeSeconds: Math.max(Number(existingLog.activeSeconds) || 0, Math.floor(Number(activeSeconds) || 0)),
+      lastPositionSec: Math.max(0, Math.floor(Number(lastPositionSec) || 0)),
+      videoDurationSec: Math.max(Number(existingLog.videoDurationSec) || 0, Math.floor(Number(videoDurationSec) || 0)),
+      completionPct: Math.max(Number(existingLog.completionPct) || 0, milestone.completionPct),
+      status: nextStatus,
+      startedAt: existingLog.startedAt || new Date().toISOString(),
+      completedAt:
+        nextStatus === 'completed'
+          ? existingLog.completedAt || new Date().toISOString()
+          : existingLog.completedAt || null,
+      openedFromNotification: Boolean(existingLog.openedFromNotification || openedFromNotification),
+      notes: notes !== undefined ? notes : existingLog.notes || '',
+      xpAwarded: Math.max(Number(existingLog.xpAwarded) || 0, milestone.targetXp),
+      backfilled: Boolean(existingLog.backfilled || backfilled),
+      habitSynced: Boolean(existingLog.habitSynced),
+      updatedAt: new Date().toISOString()
     };
-  }
-  await saveWorkoutConfig(userId, configPatch);
 
-  // Sync XP & Boss completions into LifeOS mission state
-  if (missionState && (milestone.xpDelta > 0 || milestone.completedNow)) {
-    const missionUpdates = {};
-    if (milestone.xpDelta > 0) {
-      missionUpdates.userLevel = computeMissionXpUpdate(missionState.userLevel, milestone.xpDelta);
-    }
-    if (milestone.completedNow) {
-      missionUpdates.workoutCompletions = Number(missionState.workoutCompletions || 0) + 1;
-    }
-    await saveMissionState(userId, missionUpdates);
-  }
+    const nextLogsMap = { ...mergedAllLogs, [dateKey]: nextLog };
+    writeJsonCache(logsCacheKey, nextLogsMap);
 
-  // Auto-check off "Daily Morning Workout" habit when >= 5 mins achieved
-  if (milestone.status === 'spark_5min' || milestone.status === 'completed') {
-    const habitAction = buildSyncedWorkoutHabitState(habits, dateKey, nextStats.currentStreak);
     try {
-      if (habitAction.action === 'create') {
-        await addItem(userId, 'habits', habitAction.payload);
-      } else if (habitAction.action === 'update') {
-        await updateItem(userId, 'habits', habitAction.habitId, habitAction.payload);
-      }
+      await setDoc(doc(db, 'users', userId, 'workout_logs', dateKey), nextLog, { merge: true });
     } catch (err) {
-      console.warn('Could not sync workout habit state:', err);
+      console.warn('Could not persist workout log to Firestore:', err);
     }
-  }
 
-  return {
-    log: nextLog,
-    stats: nextStats,
-    xpDelta: milestone.xpDelta,
-    unlockedSpark: milestone.unlockedSpark,
-    completedNow: milestone.completedNow
-  };
+    const latestConfig = mergeWithSeedConfig(
+      readJsonCache(getConfigCacheKey(userId), workoutConfig || buildDefaultConfig())
+    );
+    const todayKey = getIstDateKey();
+    const nextStats = computeWorkoutStats(
+      nextLogsMap,
+      latestConfig?.routine || WORKOUT_ROUTINE_SEED,
+      todayKey,
+      latestConfig?.gamification
+    );
+
+    const configPatch = {
+      gamification: {
+        currentStreak: nextStats.currentStreak,
+        longestStreak: nextStats.longestStreak,
+        streakShields: nextStats.streakShields,
+        fullCompletionsTowardShield: nextStats.fullCompletionsTowardShield,
+        totalWorkoutsCompleted: nextStats.totalWorkoutsCompleted,
+        totalActiveMinutes: nextStats.totalActiveMinutes,
+        unlockedBadges: nextStats.unlockedBadges
+      }
+    };
+    if (dateKey === todayKey && nextStatus !== 'not_started') {
+      configPatch.reminderSettings = {
+        snoozedUntil: null
+      };
+    }
+    await writeWorkoutConfigDirect(userId, configPatch);
+
+    // Sync XP & Boss completions into LifeOS mission state using latest cached or Firestore state
+    if (milestone.xpDelta > 0 || milestone.completedNow) {
+      const missionCacheKey = getMissionCacheKey(userId);
+      const cachedMission = readJsonCache(missionCacheKey, null);
+      let effectiveMission = resolveEffectiveMissionState(missionState, cachedMission);
+      if (missionState && cachedMission) {
+        const liveXp = Number(missionState?.userLevel?.totalXp ?? missionState?.userLevel?.currentXp ?? 0);
+        const cachedXp = Number(cachedMission?.userLevel?.totalXp ?? cachedMission?.userLevel?.currentXp ?? 0);
+        effectiveMission = {
+          ...(cachedXp > liveXp ? cachedMission : missionState),
+          userLevel: cachedXp > liveXp ? cachedMission.userLevel : missionState.userLevel,
+          workoutCompletions: Math.max(
+            Number(missionState?.workoutCompletions || 0),
+            Number(cachedMission?.workoutCompletions || 0)
+          )
+        };
+      }
+      if (!effectiveMission) {
+        try {
+          const snap = await getDoc(doc(db, 'users', userId, 'lifeos_mission', 'primary'));
+          if (snap.exists()) effectiveMission = snap.data();
+        } catch {}
+      }
+      if (!effectiveMission) {
+        effectiveMission = {
+          userLevel: {
+            level: 1,
+            title: 'Novice Warrior',
+            currentXp: 0,
+            totalXp: 0,
+            nextLevelXp: 500
+          },
+          workoutCompletions: 0
+        };
+      }
+
+      const missionUpdates = {};
+      if (milestone.xpDelta > 0) {
+        missionUpdates.userLevel = computeMissionXpUpdate(effectiveMission.userLevel, milestone.xpDelta);
+      }
+      if (milestone.completedNow) {
+        missionUpdates.workoutCompletions = Number(effectiveMission.workoutCompletions || 0) + 1;
+      }
+      await saveMissionState(userId, missionUpdates);
+    }
+
+    // Auto-check off "Daily Morning Workout" habit once per date when >= 5 mins achieved
+    const habitDatesKey = getHabitDatesCacheKey(userId);
+    const syncedHabitDates = readJsonCache(habitDatesKey, []);
+    const alreadySyncedHabit =
+      Boolean(nextLog.habitSynced) ||
+      (Array.isArray(syncedHabitDates) && syncedHabitDates.includes(dateKey));
+
+    if ((nextStatus === 'spark_5min' || nextStatus === 'completed') && !alreadySyncedHabit) {
+      const habitAction = buildSyncedWorkoutHabitState(habits, dateKey, nextStats.currentStreak);
+      try {
+        if (habitAction.action === 'create') {
+          await addItem(userId, 'habits', habitAction.payload);
+        } else if (habitAction.action === 'update') {
+          await updateItem(userId, 'habits', habitAction.habitId, habitAction.payload);
+        }
+        nextLog.habitSynced = true;
+        nextLogsMap[dateKey] = nextLog;
+        writeJsonCache(logsCacheKey, nextLogsMap);
+        writeJsonCache(
+          habitDatesKey,
+          [...(Array.isArray(syncedHabitDates) ? syncedHabitDates : []), dateKey].slice(-60)
+        );
+        await setDoc(
+          doc(db, 'users', userId, 'workout_logs', dateKey),
+          { habitSynced: true },
+          { merge: true }
+        ).catch(() => {});
+      } catch (err) {
+        console.warn('Could not sync workout habit state:', err);
+      }
+    }
+
+    return {
+      log: nextLog,
+      stats: nextStats,
+      xpDelta: milestone.xpDelta,
+      unlockedSpark: milestone.unlockedSpark,
+      completedNow: milestone.completedNow
+    };
+  });
 }
 
-export async function applyStreakShieldOrRest({
+export function applyStreakShieldOrRest({
   userId,
   dateKey,
   dayPlan,
@@ -331,47 +443,57 @@ export async function applyStreakShieldOrRest({
   workoutConfig,
   allLogs = {}
 }) {
-  if (!userId || !dateKey) return null;
-  const existing = allLogs?.[dateKey] || {};
-  const nextLog = {
-    date: dateKey,
-    dayKey: dayPlan?.dayKey || 'mon',
-    focus: dayPlan?.focus || 'Recovery',
-    instructor: dayPlan?.instructor || 'LifeOS',
-    videoId: dayPlan?.youtubeId || '',
-    targetMinutes: dayPlan?.durationMinutes || 0,
-    activeSeconds: existing.activeSeconds || 0,
-    lastPositionSec: existing.lastPositionSec || 0,
-    completionPct: existing.completionPct || 0,
-    status: mode === 'rest' ? 'rest_day' : 'skipped_recovered',
-    usedShield: mode === 'shield',
-    notes: mode === 'shield' ? 'Protected with earned Streak Shield' : 'Intentional Rest & Recovery Day',
-    updatedAt: new Date().toISOString()
-  };
+  if (!userId || !dateKey) return Promise.resolve(null);
 
-  const nextLogsMap = { ...(allLogs || {}), [dateKey]: nextLog };
-  writeJsonCache(getLogsCacheKey(userId), nextLogsMap);
-  await setDoc(doc(db, 'users', userId, 'workout_logs', dateKey), nextLog, { merge: true });
+  return enqueueUserWrite(userId, async () => {
+    const logsCacheKey = getLogsCacheKey(userId);
+    const cachedLogs = readJsonCache(logsCacheKey, {});
+    const mergedAllLogs = { ...cachedLogs, ...(allLogs || {}) };
+    const existing = mergeExistingLog(allLogs?.[dateKey] || {}, cachedLogs?.[dateKey] || {});
 
-  const stats = computeWorkoutStats(
-    nextLogsMap,
-    workoutConfig?.routine || WORKOUT_ROUTINE_SEED,
-    getIstDateKey(),
-    workoutConfig?.gamification
-  );
+    const nextLog = {
+      date: dateKey,
+      dayKey: dayPlan?.dayKey || 'mon',
+      focus: dayPlan?.focus || 'Recovery',
+      instructor: dayPlan?.instructor || 'LifeOS',
+      videoId: dayPlan?.youtubeId || '',
+      targetMinutes: dayPlan?.durationMinutes || 0,
+      activeSeconds: existing.activeSeconds || 0,
+      lastPositionSec: existing.lastPositionSec || 0,
+      completionPct: existing.completionPct || 0,
+      status: mode === 'rest' ? 'rest_day' : 'skipped_recovered',
+      usedShield: mode === 'shield',
+      notes: mode === 'shield' ? 'Protected with earned Streak Shield' : 'Intentional Rest & Recovery Day',
+      updatedAt: new Date().toISOString()
+    };
 
-  await saveWorkoutConfig(userId, {
-    gamification: {
-      currentStreak: stats.currentStreak,
-      longestStreak: stats.longestStreak,
-      streakShields: stats.streakShields,
-      fullCompletionsTowardShield: stats.fullCompletionsTowardShield,
-      totalWorkoutsCompleted: stats.totalWorkoutsCompleted,
-      totalActiveMinutes: stats.totalActiveMinutes,
-      unlockedBadges: stats.unlockedBadges
-    }
+    const nextLogsMap = { ...mergedAllLogs, [dateKey]: nextLog };
+    writeJsonCache(logsCacheKey, nextLogsMap);
+    await setDoc(doc(db, 'users', userId, 'workout_logs', dateKey), nextLog, { merge: true });
+
+    const latestConfig = mergeWithSeedConfig(
+      readJsonCache(getConfigCacheKey(userId), workoutConfig || buildDefaultConfig())
+    );
+    const stats = computeWorkoutStats(
+      nextLogsMap,
+      latestConfig?.routine || WORKOUT_ROUTINE_SEED,
+      getIstDateKey(),
+      latestConfig?.gamification
+    );
+
+    await writeWorkoutConfigDirect(userId, {
+      gamification: {
+        currentStreak: stats.currentStreak,
+        longestStreak: stats.longestStreak,
+        streakShields: stats.streakShields,
+        fullCompletionsTowardShield: stats.fullCompletionsTowardShield,
+        totalWorkoutsCompleted: stats.totalWorkoutsCompleted,
+        totalActiveMinutes: stats.totalActiveMinutes,
+        unlockedBadges: stats.unlockedBadges
+      }
+    });
+    return { log: nextLog, stats };
   });
-  return { log: nextLog, stats };
 }
 
 export async function updateRoutineDay(userId, config, dayKey, patch) {

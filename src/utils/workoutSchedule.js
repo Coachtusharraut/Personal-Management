@@ -377,15 +377,26 @@ export function evaluatePlaybackMilestone({
   };
 }
 
+export function resolveResumeStartSec(lastPositionSec = 0, videoDurationSec = 0) {
+  const pos = Math.max(0, Math.floor(Number(lastPositionSec) || 0));
+  const dur = Math.max(0, Math.floor(Number(videoDurationSec) || 0));
+  if (pos <= 5) return 0;
+  if (dur > 0 && pos >= dur - 5) return 0;
+  return pos;
+}
+
+function isLoggedQualifyingStatus(log) {
+  if (!log) return false;
+  return (
+    log.status === 'completed' ||
+    log.status === 'spark_5min' ||
+    log.status === 'skipped_recovered' ||
+    log.status === 'rest_day'
+  );
+}
+
 function isStreakQualifyingLog(log, dayKey) {
-  if (log) {
-    return (
-      log.status === 'completed' ||
-      log.status === 'spark_5min' ||
-      log.status === 'skipped_recovered' ||
-      log.status === 'rest_day'
-    );
-  }
+  if (log) return isLoggedQualifyingStatus(log);
   return dayKey === 'sun';
 }
 
@@ -397,11 +408,17 @@ export function computeWorkoutStats(logsByDate = {}, routine = WORKOUT_ROUTINE_S
   let fullCompletions = 0;
   let shieldsUsed = 0;
   let totalSeconds = 0;
+  let earliestQualifyingDate = null;
 
   for (const log of allEntries) {
     totalSeconds += Number(log.activeSeconds) || 0;
     if (log.status === 'completed' || log.status === 'spark_5min') {
       totalWorkoutsCompleted++;
+    }
+    if (isLoggedQualifyingStatus(log) && log.date) {
+      if (!earliestQualifyingDate || log.date < earliestQualifyingDate) {
+        earliestQualifyingDate = log.date;
+      }
     }
     if (log.status === 'completed' && !routineByDay[log.dayKey]?.isRestDay) {
       fullCompletions++;
@@ -416,23 +433,23 @@ export function computeWorkoutStats(logsByDate = {}, routine = WORKOUT_ROUTINE_S
   const streakShields = Math.max(0, Math.min(3, earnedShieldsTotal - shieldsUsed));
   const fullCompletionsTowardShield = fullCompletions % 5;
 
-  // Compute current streak backwards from today (or yesterday if today isn't logged yet)
+  // Compute current streak backwards from today (or yesterday if today isn't logged yet).
+  // An unlogged Sunday can only bridge an existing qualifying streak, never originate one.
   const todayDayKey = getDayKeyForDateKey(todayKey);
   const todayLog = logsByDate[todayKey];
-  const todayQualifies =
-    todayLog &&
-    (todayLog.status === 'completed' ||
-      todayLog.status === 'spark_5min' ||
-      todayLog.status === 'skipped_recovered' ||
-      todayLog.status === 'rest_day');
+  const todayQualifies = isLoggedQualifyingStatus(todayLog);
 
   let currentStreak = 0;
+  let hasRealWorkoutInStreak = false;
   let cursor = todayQualifies ? todayKey : shiftDateKey(todayKey, -1);
 
   for (let i = 0; i < 365; i++) {
     const dk = getDayKeyForDateKey(cursor);
     const log = logsByDate[cursor];
     if (isStreakQualifyingLog(log, dk)) {
+      if (isLoggedQualifyingStatus(log)) {
+        hasRealWorkoutInStreak = true;
+      }
       currentStreak++;
       cursor = shiftDateKey(cursor, -1);
     } else {
@@ -440,47 +457,49 @@ export function computeWorkoutStats(logsByDate = {}, routine = WORKOUT_ROUTINE_S
     }
   }
 
-  // If today is Sunday and yesterday had an active streak, include today's rest-day preservation cleanly
-  if (!todayQualifies && todayDayKey === 'sun' && currentStreak > 0) {
+  if (!hasRealWorkoutInStreak) {
+    currentStreak = 0;
+  } else if (!todayQualifies && todayDayKey === 'sun' && currentStreak > 0) {
     currentStreak++;
   }
 
-  // Compute historical longest streak across all logged dates + intervening Sundays
+  // Compute historical longest streak across logged dates; unlogged Sundays only extend active runs
   const sortedDates = Object.keys(logsByDate || {}).toSorted();
   let longestStreak = Math.max(currentStreak, Number(existingGamification?.longestStreak) || 0);
-  if (sortedDates.length > 0) {
-    const firstDate = sortedDates[0];
+  if (sortedDates.length > 0 && earliestQualifyingDate) {
+    const firstDate = earliestQualifyingDate;
     let run = 0;
     let scan = firstDate;
     for (let i = 0; i < 730; i++) {
       const dk = getDayKeyForDateKey(scan);
-      if (isStreakQualifyingLog(logsByDate[scan], dk)) {
+      const log = logsByDate[scan];
+      if (isLoggedQualifyingStatus(log)) {
+        run++;
+        if (run > longestStreak) longestStreak = run;
+      } else if (!log && dk === 'sun' && run > 0) {
         run++;
         if (run > longestStreak) longestStreak = run;
       } else {
         run = 0;
       }
-      if (scan === todayKey) break;
+      if (scan >= todayKey) break;
       scan = shiftDateKey(scan, 1);
     }
   }
 
-  // Detect recent missed scheduled weekdays (past 7 days before today)
+  // Detect recent missed scheduled weekdays strictly after the user's first qualifying day
   const recentMissedDays = [];
-  for (let offset = 1; offset <= 7; offset++) {
-    const date = shiftDateKey(todayKey, -offset);
-    const dayKey = getDayKeyForDateKey(date);
-    const dayPlan = routineByDay[dayKey];
-    if (dayPlan?.isRestDay) continue;
-    const log = logsByDate[date];
-    const ok =
-      log &&
-      (log.status === 'completed' ||
-        log.status === 'spark_5min' ||
-        log.status === 'skipped_recovered' ||
-        log.status === 'rest_day');
-    if (!ok) {
-      recentMissedDays.push({ date, dayKey, dayPlan });
+  if (earliestQualifyingDate) {
+    for (let offset = 1; offset <= 7; offset++) {
+      const date = shiftDateKey(todayKey, -offset);
+      if (date < earliestQualifyingDate) break;
+      const dayKey = getDayKeyForDateKey(date);
+      const dayPlan = routineByDay[dayKey];
+      if (dayPlan?.isRestDay) continue;
+      const log = logsByDate[date];
+      if (!isLoggedQualifyingStatus(log)) {
+        recentMissedDays.push({ date, dayKey, dayPlan });
+      }
     }
   }
 

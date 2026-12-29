@@ -17,7 +17,8 @@ import {
   computeWorkoutStats,
   pickFriendlyReminderCopy,
   parseWorkoutDeepLink,
-  extractYoutubeVideoId
+  extractYoutubeVideoId,
+  resolveResumeStartSec
 } from '../src/utils/workoutSchedule.js';
 
 test('weekly routine seed contains all 7 user-specified videos and ethos metadata', () => {
@@ -216,4 +217,38 @@ test('parseWorkoutDeepLink and extractYoutubeVideoId parse notification URLs cle
     isSunday: false
   });
   assert.match(copy.body, /5[\s-]minute/i);
+});
+
+test('computeWorkoutStats never invents phantom streaks on unlogged Sundays for empty or broken accounts', () => {
+  // Brand-new Day 1 user on Monday 2026-12-28 (yesterday was Sunday)
+  const emptyStats = computeWorkoutStats({}, WORKOUT_ROUTINE_SEED, '2026-12-28');
+  assert.equal(emptyStats.currentStreak, 0);
+  assert.equal(emptyStats.longestStreak, 0);
+  assert.deepEqual(emptyStats.unlockedBadges, []);
+  assert.deepEqual(emptyStats.recentMissedDays, []);
+
+  // Completed Friday 25th, missed Saturday 26th, checked Monday 28th -> streak is broken (0)
+  const brokenSat = {
+    '2026-12-25': { date: '2026-12-25', dayKey: 'fri', status: 'completed', activeSeconds: 1800 }
+  };
+  const brokenStats = computeWorkoutStats(brokenSat, WORKOUT_ROUTINE_SEED, '2026-12-28');
+  assert.equal(brokenStats.currentStreak, 0);
+  assert.equal(brokenStats.longestStreak, 1);
+
+  // 30s in_progress log on Saturday before Sunday must not unlock first_spark or streak 1
+  const onlyInProgress = {
+    '2026-12-26': { date: '2026-12-26', dayKey: 'sat', status: 'in_progress', activeSeconds: 30 }
+  };
+  const inProgStats = computeWorkoutStats(onlyInProgress, WORKOUT_ROUTINE_SEED, '2026-12-28');
+  assert.equal(inProgStats.currentStreak, 0);
+  assert.equal(inProgStats.longestStreak, 0);
+  assert.deepEqual(inProgStats.unlockedBadges, []);
+});
+
+test('resolveResumeStartSec restarts near-finished videos from 0 and preserves mid-video resumes', () => {
+  assert.equal(resolveResumeStartSec(0, 1800), 0);
+  assert.equal(resolveResumeStartSec(4, 1800), 0);
+  assert.equal(resolveResumeStartSec(420, 1800), 420);
+  assert.equal(resolveResumeStartSec(1796, 1800), 0);
+  assert.equal(resolveResumeStartSec(1800, 1800), 0);
 });

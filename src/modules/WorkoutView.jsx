@@ -72,7 +72,7 @@ export default function WorkoutView({
   installPromptEvent,
   onClearInstallPrompt
 }) {
-  const { user, calendarAccessToken, requestCalendarAccess } = useAuth();
+  const { user, calendarAccessToken, calendarTokenExpiresAt, requestCalendarAccess } = useAuth();
   const todayKey = getIstDateKey();
   const todayDayKey = getIstDayKey();
 
@@ -194,7 +194,10 @@ export default function WorkoutView({
     setCalendarBusy(true);
     setCalendarMsg('');
     try {
-      let token = calendarAccessToken;
+      const tokenValid =
+        Boolean(calendarAccessToken) &&
+        Number(calendarTokenExpiresAt || 0) > Date.now() + 60_000;
+      let token = tokenValid ? calendarAccessToken : null;
       if (!token) {
         const res = await requestCalendarAccess();
         token = res.accessToken;
@@ -208,8 +211,10 @@ export default function WorkoutView({
       await onSaveConfig?.({
         reminderSettings: { calendarSyncEnabled: true }
       });
+      const parts = [`${result.createdCount} added`, `${result.updatedCount} updated`];
+      if (result.deletedCount > 0) parts.push(`${result.deletedCount} removed`);
       setCalendarMsg(
-        `Synced 7-day morning workout alerts (${result.createdCount} added, ${result.updatedCount} updated) at ${formatDisplayTime12h(settings.adaptiveTargetTime)} IST.`
+        `Synced 7-day morning workout alerts (${parts.join(', ')}) at ${formatDisplayTime12h(settings.adaptiveTargetTime)} IST.`
       );
     } catch (err) {
       setCalendarMsg(err?.message || 'Could not sync Google Calendar events.');
