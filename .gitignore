@@ -23,3 +23,14 @@ yarn-error.log*
 .env.local
 .vscode/
 .idea/
+
+# Android & Play Store signing secrets (never commit keys)
+*.jks
+*.keystore
+android/keystore.properties
+android/local.properties
+android/.gradle/
+android/build/
+android/app/build/
+android/release-artifacts/
+

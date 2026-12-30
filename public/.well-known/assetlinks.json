@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.coachtusharraut.lifeos",
+      "sha256_cert_fingerprints": [
+        "29:CA:BC:DF:B2:2B:0C:F1:B1:E0:9F:9D:19:FC:E3:FE:CB:1B:C9:52:C3:97:21:6E:83:1C:24:A9:7F:DB:4C:8F"
+      ]
+    }
+  }
+]

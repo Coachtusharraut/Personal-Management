@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { 
   Settings, 
   User, 
@@ -11,18 +11,117 @@ import {
   ExternalLink,
   Sparkles,
   Database,
-  Moon,
-  Sun,
-  Palette
+  Lock,
+  Unlock,
+  UserPlus,
+  X
 } from 'lucide-react';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  onSnapshot,
+  setDoc
+} from 'firebase/firestore';
+import { db } from '../firebase/config';
 import { useAuth } from '../firebase/auth';
 import { exportAllData, importAllData, clearAllUserData } from '../firebase/firestoreService';
+import {
+  SUPER_ADMIN_EMAIL,
+  isValidInviteEmail,
+  normalizeEmail
+} from '../utils/accessControl';
 
 export default function SettingsView() {
-  const { user, isGuest, loginWithGoogle, logout } = useAuth();
+  const { user, isGuest, isSuperAdmin, loginWithGoogle, logout } = useAuth();
   const [importStatus, setImportStatus] = useState('');
   const [exportNotice, setExportNotice] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [openToPublic, setOpenToPublic] = useState(false);
+  const [invitedEmails, setInvitedEmails] = useState([]);
+  const [inviteInput, setInviteInput] = useState('');
+  const [accessMsg, setAccessMsg] = useState('');
+
+  useEffect(() => {
+    if (!user || !isSuperAdmin) return;
+    const unsubMode = onSnapshot(doc(db, 'access_settings', 'mode'), (snap) => {
+      setOpenToPublic(snap.exists() && snap.data()?.openToPublic === true);
+    }, () => {});
+    const unsubList = onSnapshot(collection(db, 'access_allowlist'), (snap) => {
+      setInvitedEmails(
+        snap.docs
+          .map((d) => ({ id: d.id, ...d.data() }))
+          .sort((a, b) => String(a.email || a.id).localeCompare(String(b.email || b.id)))
+      );
+    }, () => {});
+    return () => {
+      unsubMode();
+      unsubList();
+    };
+  }, [user, isSuperAdmin]);
+
+  const handleTogglePublicAccess = async () => {
+    if (!isSuperAdmin || busy) return;
+    setBusy(true);
+    setAccessMsg('');
+    try {
+      const next = !openToPublic;
+      await setDoc(doc(db, 'access_settings', 'mode'), {
+        openToPublic: next,
+        updatedAt: new Date().toISOString(),
+        updatedBy: SUPER_ADMIN_EMAIL
+      });
+      setAccessMsg(
+        next
+          ? 'Public sign-in enabled! Any verified Google account can now create their own isolated LifeOS workspace.'
+          : `App locked to ${SUPER_ADMIN_EMAIL} + ${invitedEmails.length} invited account(s).`
+      );
+    } catch (err) {
+      setAccessMsg(err?.message || 'Could not update access mode.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleInviteEmail = async (e) => {
+    e.preventDefault();
+    if (!isSuperAdmin || busy) return;
+    const normalized = normalizeEmail(inviteInput);
+    if (!isValidInviteEmail(normalized)) {
+      setAccessMsg('Enter a valid email address (for example, tester@gmail.com).');
+      return;
+    }
+    setBusy(true);
+    setAccessMsg('');
+    try {
+      await setDoc(doc(db, 'access_allowlist', normalized), {
+        email: normalized,
+        note: 'Play Store / Private Invite',
+        addedAt: new Date().toISOString(),
+        addedBy: SUPER_ADMIN_EMAIL
+      });
+      setInviteInput('');
+      setAccessMsg(`Invited ${normalized}. They can now sign in cleanly.`);
+    } catch (err) {
+      setAccessMsg(err?.message || 'Could not add email invite.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRemoveInvite = async (emailId) => {
+    if (!isSuperAdmin || busy) return;
+    setBusy(true);
+    setAccessMsg('');
+    try {
+      await deleteDoc(doc(db, 'access_allowlist', emailId));
+      setAccessMsg(`Removed ${emailId} from invited access.`);
+    } catch (err) {
+      setAccessMsg(err?.message || 'Could not remove email invite.');
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const handleExportJSON = async () => {
     if (!user || busy) return;
@@ -93,7 +192,7 @@ export default function SettingsView() {
           <span>System Settings & Data Sovereignty</span>
         </h2>
         <p className="text-xs text-slate-400 mt-1">
-          Manage your owner account, cloud backups, restore and data deletion.
+          Manage your owner account, access locks, cloud backups, restore and data deletion.
         </p>
       </div>
 
@@ -143,6 +242,92 @@ export default function SettingsView() {
         </div>
       </div>
 
+      {/* Dynamic Access & Play Store Beta Control (Owner Only) */}
+      {isSuperAdmin && (
+        <div className="glass-card p-6 rounded-3xl border border-amber-500/30 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-850 pb-3">
+            <div className="flex items-center space-x-2 text-amber-300 text-xs font-bold">
+              {openToPublic ? <Unlock className="w-4 h-4 text-emerald-400" /> : <Lock className="w-4 h-4 text-amber-400" />}
+              <span>App Access Lock &amp; Beta Tester Controls</span>
+            </div>
+            <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${
+              openToPublic
+                ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30'
+                : 'bg-amber-500/15 text-amber-300 border-amber-500/30'
+            }`}>
+              {openToPublic
+                ? 'Public Mode · All Verified Google Accounts'
+                : `Owner-Only (${SUPER_ADMIN_EMAIL}) + ${invitedEmails.length} Invited`}
+            </span>
+          </div>
+
+          <p className="text-xs text-slate-300 leading-relaxed">
+            Currently enforced at both Firebase Security Rules and Login Gate. Changes take effect immediately for Chrome and the Google Play TWA app — no Play Store re-upload required.
+          </p>
+
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              onClick={handleTogglePublicAccess}
+              disabled={busy}
+              className={`px-4 py-2.5 rounded-xl text-xs font-bold flex items-center gap-2 transition ${
+                openToPublic
+                  ? 'bg-amber-500 hover:bg-amber-400 text-slate-950'
+                  : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'
+              }`}
+            >
+              {openToPublic ? <Lock className="w-4 h-4" /> : <Unlock className="w-4 h-4" />}
+              <span>{openToPublic ? 'Switch Back to Owner / Invite-Only' : 'Open App to All Verified Google Accounts'}</span>
+            </button>
+          </div>
+
+          <form onSubmit={handleInviteEmail} className="flex flex-col sm:flex-row gap-2 pt-1">
+            <input
+              type="email"
+              value={inviteInput}
+              onChange={(e) => setInviteInput(e.target.value)}
+              placeholder="Invite a beta tester email (e.g. tester@gmail.com)"
+              className="flex-1 bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-400"
+            />
+            <button
+              type="submit"
+              disabled={busy || !inviteInput.trim()}
+              className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-amber-300 text-xs font-bold border border-amber-500/30 flex items-center justify-center gap-1.5"
+            >
+              <UserPlus className="w-4 h-4" />
+              <span>Allow Email</span>
+            </button>
+          </form>
+
+          {invitedEmails.length > 0 && (
+            <div className="flex flex-wrap gap-2">
+              {invitedEmails.map((entry) => (
+                <span
+                  key={entry.id}
+                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-900 border border-slate-700 text-[11px] text-slate-200"
+                >
+                  <span>{entry.email || entry.id}</span>
+                  <button
+                    type="button"
+                    onClick={() => handleRemoveInvite(entry.id)}
+                    aria-label={`Remove ${entry.email || entry.id}`}
+                    className="text-slate-400 hover:text-rose-400"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
+
+          {accessMsg && (
+            <div className="p-2.5 bg-amber-950/30 border border-amber-500/30 rounded-xl text-xs text-amber-200">
+              {accessMsg}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Firebase Cloud Details */}
       <div className="glass-card p-6 rounded-3xl border border-slate-800 space-y-4">
         <div className="flex items-center justify-between border-b border-slate-850 pb-3">
@@ -165,12 +350,14 @@ export default function SettingsView() {
             <p className="font-mono text-white font-semibold mt-0.5">Cloud Firestore (Multi-region)</p>
           </div>
           <div className="p-3 bg-slate-950/60 rounded-xl border border-slate-850">
-            <span className="text-slate-400 text-[11px]">LifeOS Portal</span>
-            <p className="font-mono text-indigo-400 font-semibold mt-0.5">coachtusharraut.com/life</p>
+            <span className="text-slate-400 text-[11px]">Android Package ID</span>
+            <p className="font-mono text-indigo-400 font-semibold mt-0.5">com.coachtusharraut.lifeos</p>
           </div>
           <div className="p-3 bg-slate-950/60 rounded-xl border border-slate-850">
-            <span className="text-slate-400 text-[11px]">Offline Persistence</span>
-            <p className="font-mono text-emerald-400 font-semibold mt-0.5">IndexedDB Multi-Tab Ready</p>
+            <span className="text-slate-400 text-[11px]">Offline &amp; Privacy URL</span>
+            <p className="font-mono text-emerald-400 font-semibold mt-0.5">
+              <a href="/privacy.html" className="underline hover:text-emerald-300">/privacy.html</a>
+            </p>
           </div>
         </div>
       </div>

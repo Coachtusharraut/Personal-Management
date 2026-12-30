@@ -2,6 +2,28 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() { return request.auth != null; }
+    function isVerifiedEmailUser() {
+      return signedIn()
+        && 'email' in request.auth.token
+        && request.auth.token.email is string
+        && 'email_verified' in request.auth.token
+        && request.auth.token.email_verified == true;
+    }
+
+    function isSuperAdmin() {
+      return isVerifiedEmailUser()
+        && request.auth.token.email.lower() == 'tusharraut2001@gmail.com';
+    }
+
+    function isAllowedAccount() {
+      return isSuperAdmin()
+        || (isVerifiedEmailUser() && (
+          (exists(/databases/$(database)/documents/access_settings/mode)
+            && get(/databases/$(database)/documents/access_settings/mode).data.get('openToPublic', false) == true)
+          || exists(/databases/$(database)/documents/access_allowlist/$(request.auth.token.email.lower()))
+        ));
+    }
+
     function eagleAdmin() {
       return signedIn() && request.auth.token.email == 'tusharraut2001@gmail.com';
     }
@@ -19,11 +41,33 @@ service cloud.firestore {
       allow create, update, delete: if eagleAdmin() && configId == 'tasks';
     }
 
-    // Preserve existing owner-only LifeOS data access.
+    // Dynamic LifeOS access controls managed by tusharraut2001@gmail.com from Settings.
+    match /access_settings/{settingId} {
+      allow get: if isVerifiedEmailUser() && settingId == 'mode';
+      allow list: if isSuperAdmin();
+      allow create, update: if isSuperAdmin()
+        && settingId == 'mode'
+        && request.resource.data.keys().hasOnly(['openToPublic', 'updatedAt', 'updatedBy'])
+        && request.resource.data.openToPublic is bool;
+      allow delete: if isSuperAdmin();
+    }
+
+    match /access_allowlist/{emailLower} {
+      allow get: if isVerifiedEmailUser() && request.auth.token.email.lower() == emailLower;
+      allow list, delete: if isSuperAdmin();
+      allow create, update: if isSuperAdmin()
+        && emailLower == emailLower.lower()
+        && request.resource.data.keys().hasOnly(['email', 'note', 'addedAt', 'addedBy'])
+        && request.resource.data.email is string
+        && request.resource.data.email.lower() == emailLower
+        && request.resource.data.email.size() <= 200;
+    }
+
+    // Preserve owner-only LifeOS data access, gated by dynamic owner/allowlist check.
     match /users/{userId} {
-      allow read, write: if signedIn() && request.auth.uid == userId;
+      allow read, write: if signedIn() && request.auth.uid == userId && isAllowedAccount();
       match /{document=**} {
-        allow read, write: if signedIn() && request.auth.uid == userId;
+        allow read, write: if signedIn() && request.auth.uid == userId && isAllowedAccount();
       }
     }
 

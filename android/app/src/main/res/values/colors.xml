@@ -1,0 +1,7 @@
+<resources>
+    <color name="colorPrimary">#070B14</color>
+    <color name="colorPrimaryDark">#070B14</color>
+    <color name="colorAccent">#F59E0B</color>
+    <color name="navigationColor">#070B14</color>
+    <color name="splashBackground">#070B14</color>
+</resources>

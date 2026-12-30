@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="workout_landscape"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_workout_short"
+        android:shortcutLongLabel="@string/shortcut_workout_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.coachtusharraut.lifeos"
+            android:targetClass="com.coachtusharraut.lifeos.LifeOSLauncherActivity"
+            android:data="https://tusharraut.web.app/?tab=workout&amp;day=today&amp;autoplay=1&amp;layout=landscape&amp;source=shortcut" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="spark_5min"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_spark_short"
+        android:shortcutLongLabel="@string/shortcut_spark_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.coachtusharraut.lifeos"
+            android:targetClass="com.coachtusharraut.lifeos.LifeOSLauncherActivity"
+            android:data="https://tusharraut.web.app/?tab=workout&amp;day=today&amp;autoplay=1&amp;layout=landscape&amp;spark=1&amp;source=shortcut" />
+    </shortcut>
+</shortcuts>

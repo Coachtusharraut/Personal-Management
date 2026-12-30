@@ -1,0 +1,24 @@
+<resources>
+    <string name="app_name">Tushar LifeOS</string>
+    <string name="launcher_name">LifeOS</string>
+    <string name="shortcut_workout_short">Workout</string>
+    <string name="shortcut_workout_long">Start Today\'s Workout (Landscape)</string>
+    <string name="shortcut_spark_short">5-Min Spark</string>
+    <string name="shortcut_spark_long">Start 5-Min Streak Rescue</string>
+    <string name="asset_statements" translatable="false">
+        [{
+            \"relation\": [\"delegate_permission/common.handle_all_urls\"],
+            \"target\": {
+                \"namespace\": \"web\",
+                \"site\": \"https://tusharraut.web.app\"
+            }
+        },
+        {
+            \"relation\": [\"delegate_permission/common.handle_all_urls\"],
+            \"target\": {
+                \"namespace\": \"web\",
+                \"site\": \"https://personal-mgmt-app.web.app\"
+            }
+        }]
+    </string>
+</resources>

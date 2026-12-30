@@ -1,0 +1,2 @@
+-keep class com.coachtusharraut.lifeos.** { *; }
+-keep class com.google.androidbrowserhelper.trusted.** { *; }
